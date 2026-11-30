@@ -30,7 +30,9 @@ data class SpamBlockerSettings(
     val notificationsEnabled: Boolean = true,
     val callRecordingEnabled: Boolean = false,
     val autoRecordCalls: Boolean = false,
-    val batteryOptimizationPromptDismissed: Boolean = false
+    val batteryOptimizationPromptDismissed: Boolean = false,
+    val volumeButtonSilenceEnabled: Boolean = true,
+    val powerButtonRejectEnabled: Boolean = true
 )
 
 /**
@@ -53,6 +55,8 @@ class SpamBlockerPreferencesRepository(
         val CALL_RECORDING_ENABLED = booleanPreferencesKey("call_recording_enabled")
         val AUTO_RECORD_CALLS = booleanPreferencesKey("auto_record_calls")
         val BATTERY_OPT_PROMPT_DISMISSED = booleanPreferencesKey("battery_opt_prompt_dismissed")
+        val VOLUME_BUTTON_SILENCE_ENABLED = booleanPreferencesKey("volume_button_silence_enabled")
+        val POWER_BUTTON_REJECT_ENABLED = booleanPreferencesKey("power_button_reject_enabled")
     }
 
     val settings: Flow<SpamBlockerSettings> = context.spamBlockerDataStore.data.map { prefs ->
@@ -68,7 +72,9 @@ class SpamBlockerPreferencesRepository(
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             callRecordingEnabled = prefs[Keys.CALL_RECORDING_ENABLED] ?: false,
             autoRecordCalls = prefs[Keys.AUTO_RECORD_CALLS] ?: false,
-            batteryOptimizationPromptDismissed = prefs[Keys.BATTERY_OPT_PROMPT_DISMISSED] ?: false
+            batteryOptimizationPromptDismissed = prefs[Keys.BATTERY_OPT_PROMPT_DISMISSED] ?: false,
+            volumeButtonSilenceEnabled = prefs[Keys.VOLUME_BUTTON_SILENCE_ENABLED] ?: true,
+            powerButtonRejectEnabled = prefs[Keys.POWER_BUTTON_REJECT_ENABLED] ?: true
         )
     }
 
@@ -132,6 +138,14 @@ class SpamBlockerPreferencesRepository(
         context.spamBlockerDataStore.edit { it[Keys.BATTERY_OPT_PROMPT_DISMISSED] = dismissed }
     }
 
+    suspend fun setVolumeButtonSilenceEnabled(enabled: Boolean) {
+        context.spamBlockerDataStore.edit { it[Keys.VOLUME_BUTTON_SILENCE_ENABLED] = enabled }
+    }
+
+    suspend fun setPowerButtonRejectEnabled(enabled: Boolean) {
+        context.spamBlockerDataStore.edit { it[Keys.POWER_BUTTON_REJECT_ENABLED] = enabled }
+    }
+
     /**
      * Atomically restores all CallGuard call & shield settings parsed from a local JSON backup.
      */
@@ -149,6 +163,8 @@ class SpamBlockerPreferencesRepository(
             prefs[Keys.CALL_RECORDING_ENABLED] = restored.callRecordingEnabled
             prefs[Keys.AUTO_RECORD_CALLS] = restored.autoRecordCalls && restored.callRecordingEnabled
             prefs[Keys.BATTERY_OPT_PROMPT_DISMISSED] = restored.batteryOptimizationPromptDismissed
+            prefs[Keys.VOLUME_BUTTON_SILENCE_ENABLED] = restored.volumeButtonSilenceEnabled
+            prefs[Keys.POWER_BUTTON_REJECT_ENABLED] = restored.powerButtonRejectEnabled
         }
     }
 }

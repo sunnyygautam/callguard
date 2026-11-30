@@ -116,7 +116,11 @@ object BackupJsonSerializer {
             append("    \"callRecordingEnabled\": ").append(settings.callRecordingEnabled).append(",\n")
             append("    \"autoRecordCalls\": ").append(settings.autoRecordCalls).append(",\n")
             append("    \"batteryOptimizationPromptDismissed\": ")
-                .append(settings.batteryOptimizationPromptDismissed).append("\n")
+                .append(settings.batteryOptimizationPromptDismissed).append(",\n")
+            append("    \"volumeButtonSilenceEnabled\": ")
+                .append(settings.volumeButtonSilenceEnabled).append(",\n")
+            append("    \"powerButtonRejectEnabled\": ")
+                .append(settings.powerButtonRejectEnabled).append("\n")
             append("  },\n")
         }
 
@@ -209,6 +213,14 @@ object BackupJsonSerializer {
                 batteryOptimizationPromptDismissed = obj.boolOrDefault(
                     "batteryOptimizationPromptDismissed",
                     defaults.batteryOptimizationPromptDismissed
+                ),
+                volumeButtonSilenceEnabled = obj.boolOrDefault(
+                    "volumeButtonSilenceEnabled",
+                    defaults.volumeButtonSilenceEnabled
+                ),
+                powerButtonRejectEnabled = obj.boolOrDefault(
+                    "powerButtonRejectEnabled",
+                    defaults.powerButtonRejectEnabled
                 )
             )
         }

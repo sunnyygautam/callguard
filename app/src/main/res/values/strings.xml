@@ -414,6 +414,45 @@
     <string name="incall_cd_swipe_up_answer">Swipe up to answer incoming call</string>
     <string name="incall_cd_swipe_up_reject">Swipe up to reject incoming call</string>
 
+    <!-- Hardware Call Controls (Volume Silence & Power Reject) -->
+    <string name="incall_ringer_silenced_badge">Ringer silenced</string>
+    <string name="incall_hardware_hint_both">Volume button: Silence · Power button: Reject</string>
+    <string name="incall_hardware_hint_volume">Press Volume button to silence ringer</string>
+    <string name="incall_hardware_hint_power">Press Power button to reject call</string>
+    <string name="toggle_volume_silence_title">Volume Buttons Silence Ring</string>
+    <string name="toggle_volume_silence_desc">Press Volume Up or Down while ringing to mute ringtone and vibration</string>
+    <string name="toggle_power_reject_title">Power Button Rejects Call</string>
+    <string name="toggle_power_reject_desc">Press the Power button while ringing to immediately reject the incoming call</string>
+
+    <!-- Google Phone–Style Contact Details Screen -->
+    <string name="contact_detail_cd_back">Back to Recent Calls</string>
+    <string name="contact_detail_cd_edit">Edit contact</string>
+    <string name="contact_detail_cd_add_contact">Add to contacts</string>
+    <string name="contact_detail_cd_share">Share contact</string>
+    <string name="contact_detail_badge_blocked">Blocked</string>
+    <string name="contact_detail_action_call">Call</string>
+    <string name="contact_detail_action_message">Text</string>
+    <string name="contact_detail_action_copy">Copy</string>
+    <string name="contact_detail_action_block">Block</string>
+    <string name="contact_detail_action_unblock">Unblock</string>
+    <string name="contact_detail_section_info">Contact info</string>
+    <string name="contact_detail_label_email">Email</string>
+    <string name="contact_detail_label_organization">Organization</string>
+    <string name="contact_detail_create_new_contact">Create new contact</string>
+    <string name="contact_detail_section_recent">Recent</string>
+    <string name="contact_detail_history_count">%1$d calls</string>
+    <string name="contact_detail_stats_summary">%1$d incoming • %2$d outgoing • %3$d missed</string>
+    <string name="contact_detail_history_empty_title">No Recent Call History</string>
+    <string name="contact_detail_history_empty_body">Calls with this contact will appear here automatically.</string>
+    <string name="contact_detail_did_not_connect">Did not connect</string>
+    <string name="contact_detail_see_full_history">See full history (%1$d)</string>
+    <string name="contact_detail_show_less_history">Show less</string>
+    <string name="contact_detail_copied_number">Copied %1$s</string>
+    <string name="contact_detail_no_sms_app">No messaging app available on this device.</string>
+    <string name="contact_detail_no_email_app">No email app available on this device.</string>
+    <string name="contact_detail_no_contacts_app">No contacts app available on this device.</string>
+    <string name="contact_detail_no_share_app">No sharing app available on this device.</string>
+
     <!-- Feedback Snackbars -->
     <string name="snackbar_prefix_added">Blocked prefix %1$s added</string>
     <string name="snackbar_prefix_deleted">Removed prefix %1$s</string>

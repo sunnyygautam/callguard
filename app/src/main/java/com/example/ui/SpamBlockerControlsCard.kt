@@ -18,9 +18,11 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PersonOff
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.CardDefaults
@@ -473,6 +475,8 @@ internal fun CallAlertsSettingsCard(
     onToggleRingtone: (Boolean) -> Unit,
     onToggleVibration: (Boolean) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
+    onToggleVolumeSilence: (Boolean) -> Unit,
+    onTogglePowerReject: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -537,6 +541,26 @@ internal fun CallAlertsSettingsCard(
                     }
                 },
                 testTag = "toggle_notifications_enabled"
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            SpamProtectionLayerRow(
+                icon = Icons.Outlined.VolumeOff,
+                title = stringResource(R.string.toggle_volume_silence_title),
+                description = stringResource(R.string.toggle_volume_silence_desc),
+                checked = settings.volumeButtonSilenceEnabled,
+                onCheckedChange = onToggleVolumeSilence,
+                testTag = "toggle_volume_silence_enabled"
+            )
+
+            SpamProtectionLayerRow(
+                icon = Icons.Outlined.PowerSettingsNew,
+                title = stringResource(R.string.toggle_power_reject_title),
+                description = stringResource(R.string.toggle_power_reject_desc),
+                checked = settings.powerButtonRejectEnabled,
+                onCheckedChange = onTogglePowerReject,
+                testTag = "toggle_power_reject_enabled"
             )
 
             if (!hasNotificationPermission) {

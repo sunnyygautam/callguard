@@ -1,12 +1,17 @@
 package com.example.telecom
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.DisconnectCause
 import android.telecom.InCallService
+import android.telecom.TelecomManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.data.local.CallGuardDatabase
 import com.example.data.local.CallRecordingEntity
 import com.example.data.repository.CallRecordingRepository
@@ -31,6 +36,24 @@ class CallGuardInCallService : InCallService() {
     private val callCallbacks = mutableMapOf<Call, Call.Callback>()
     private val ringingCalls = mutableSetOf<Call>()
     private val autoRecordAttemptedCalls = mutableSetOf<Call>()
+    private var isScreenOffReceiverRegistered = false
+
+    /**
+     * Listens for [Intent.ACTION_SCREEN_OFF] strictly while an incoming call is ringing.
+     * Because [InCallActivity] holds FLAG_KEEP_SCREEN_ON and turns the screen on for incoming calls,
+     * a screen-off transition while ringing indicates a physical Power button press and rejects the call.
+     */
+    private val powerButtonScreenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            if (ringingCalls.isEmpty()) return
+            if (!CallSessionManager.isPowerButtonRejectEnabled) return
+
+            Log.i(TAG, "Power button pressed while ringing — rejecting incoming call")
+            ringer.stop()
+            CallSessionManager.rejectOrDisconnectCall()
+        }
+    }
 
     private val ringer: IncomingCallRinger by lazy {
         IncomingCallRinger(applicationContext)
@@ -87,6 +110,9 @@ class CallGuardInCallService : InCallService() {
             call.unregisterCallback(callback)
         }
         ringingCalls.remove(call)
+        if (ringingCalls.isEmpty()) {
+            unregisterScreenOffReceiver()
+        }
         autoRecordAttemptedCalls.remove(call)
         ringer.stop()
         stopAndPersistActiveRecording()
@@ -108,6 +134,7 @@ class CallGuardInCallService : InCallService() {
         }
         callCallbacks.clear()
         ringingCalls.clear()
+        unregisterScreenOffReceiver()
         autoRecordAttemptedCalls.clear()
         ringer.stop()
         stopAndPersistActiveRecording()
@@ -118,9 +145,45 @@ class CallGuardInCallService : InCallService() {
     }
 
     override fun onDestroy() {
+        unregisterScreenOffReceiver()
         serviceScope.cancel()
         persistenceScope.cancel()
         super.onDestroy()
+    }
+
+    /**
+     * Immediately stops CallGuard's incoming ringtone and vibration (and requests Telecom
+     * to silence any system ringer) without disconnecting the incoming call.
+     */
+    fun silenceIncomingRinger() {
+        ringer.stop()
+        runCatching {
+            getSystemService(TelecomManager::class.java)?.silenceRinger()
+        }
+        CallSessionManager.onRingerSilenced()
+    }
+
+    private fun registerScreenOffReceiver() {
+        if (isScreenOffReceiverRegistered) return
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                powerButtonScreenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            isScreenOffReceiverRegistered = true
+        }.onFailure { err ->
+            Log.w(TAG, "Unable to register screen-off receiver", err)
+        }
+    }
+
+    private fun unregisterScreenOffReceiver() {
+        if (!isScreenOffReceiverRegistered) return
+        runCatching {
+            unregisterReceiver(powerButtonScreenOffReceiver)
+        }
+        isScreenOffReceiverRegistered = false
     }
 
     /**
@@ -208,14 +271,23 @@ class CallGuardInCallService : InCallService() {
         when (state) {
             Call.STATE_RINGING -> {
                 ringingCalls.add(call)
+                registerScreenOffReceiver()
                 serviceScope.launch {
                     val settings = prefsRepository.getCurrentSettings()
-                    // Re-verify call is still ringing after reading DataStore preferences
+                    CallSessionManager.updateHardwareButtonSettings(
+                        volumeSilenceEnabled = settings.volumeButtonSilenceEnabled,
+                        powerRejectEnabled = settings.powerButtonRejectEnabled
+                    )
+                    // Re-verify call is still ringing and was not already silenced by Volume button
+                    val isAlreadySilenced =
+                        CallSessionManager.activeCallState.value?.isRingerSilenced == true
                     if (extractCallState(call) == Call.STATE_RINGING) {
-                        ringer.start(
-                            enableRingtone = settings.ringtoneEnabled,
-                            enableVibration = settings.vibrationEnabled
-                        )
+                        if (!isAlreadySilenced) {
+                            ringer.start(
+                                enableRingtone = settings.ringtoneEnabled,
+                                enableVibration = settings.vibrationEnabled
+                            )
+                        }
                         if (settings.notificationsEnabled) {
                             CallSessionManager.activeCallState.value?.let { callState ->
                                 CallNotificationManager.showCallNotification(
@@ -230,6 +302,7 @@ class CallGuardInCallService : InCallService() {
 
             Call.STATE_ACTIVE -> {
                 ringingCalls.remove(call)
+                if (ringingCalls.isEmpty()) unregisterScreenOffReceiver()
                 ringer.stop()
                 if (autoRecordAttemptedCalls.add(call)) {
                     serviceScope.launch {
@@ -257,6 +330,7 @@ class CallGuardInCallService : InCallService() {
             Call.STATE_CONNECTING,
             Call.STATE_HOLDING -> {
                 ringingCalls.remove(call)
+                if (ringingCalls.isEmpty()) unregisterScreenOffReceiver()
                 ringer.stop()
                 syncActiveCallNotification()
             }
@@ -264,6 +338,7 @@ class CallGuardInCallService : InCallService() {
             Call.STATE_DISCONNECTING,
             Call.STATE_DISCONNECTED -> {
                 val wasUnansweredIncoming = ringingCalls.remove(call)
+                if (ringingCalls.isEmpty()) unregisterScreenOffReceiver()
                 autoRecordAttemptedCalls.remove(call)
                 ringer.stop()
                 stopAndPersistActiveRecording()

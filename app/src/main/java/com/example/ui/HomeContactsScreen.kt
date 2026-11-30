@@ -114,7 +114,12 @@ internal fun HomeContactsScreen(
     onRefreshCallHistory: () -> Unit,
     onQuickBlockNumber: (String, String?) -> Unit,
     onSwipeBlockNumber: (String, String?) -> Unit,
+    onUnblockRule: (BlockedPrefixEntity) -> Unit,
     onDeleteCallHistoryEntry: (DeviceCallLogEntry, Boolean) -> Unit,
+    onOpenContactDetailFromCall: (DeviceCallLogEntry) -> Unit,
+    onOpenContactDetailFromContact: (DeviceContactEntry) -> Unit,
+    onOpenContactDetailFromNumber: (String, String?) -> Unit,
+    onCloseContactDetail: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -240,6 +245,21 @@ internal fun HomeContactsScreen(
                 null
             }
         )
+    }
+
+    val selectedDetail = uiState.selectedContactDetail
+    if (selectedDetail != null) {
+        ContactDetailScreen(
+            detailState = selectedDetail,
+            onBack = onCloseContactDetail,
+            onCallNumber = ::initiateCall,
+            onBlockNumber = onSwipeBlockNumber,
+            onUnblockRule = onUnblockRule,
+            onDeleteCallEntry = { entry -> requestDeleteCallHistoryEntry(entry) },
+            onShowMessage = onShowMessage,
+            modifier = modifier
+        )
+        return
     }
 
     Box(
@@ -376,6 +396,12 @@ internal fun HomeContactsScreen(
                             matchedContact = matchedContact,
                             blockedRule = searchedNumberBlockedRule,
                             mlAnalysis = searchedNumberAnalysis,
+                            onOpenDetails = {
+                                onOpenContactDetailFromNumber(
+                                    trimmedNumber,
+                                    matchedContact?.displayName
+                                )
+                            },
                             onInspectMlScore = {
                                 inspectedSpamItem = InspectedSpamNumber(
                                     displayTitle = matchedContact?.displayName ?: trimmedNumber,
@@ -471,6 +497,7 @@ internal fun HomeContactsScreen(
                         DeviceContactRow(
                             contact = contact,
                             searchQuery = unifiedSearchQuery,
+                            onOpenDetails = { onOpenContactDetailFromContact(contact) },
                             onCall = { initiateCall(contact.phoneNumber) },
                             onBlockPrefix = {
                                 onQuickBlockNumber(contact.phoneNumber, contact.displayName)
@@ -553,6 +580,7 @@ internal fun HomeContactsScreen(
                         searchQuery = unifiedSearchQuery,
                         mlAnalysis = mlScore,
                         callerCategory = callerCategory,
+                        onOpenDetails = { onOpenContactDetailFromCall(entry) },
                         onInspectMlScore = {
                             if (mlScore != null) {
                                 inspectedSpamItem = InspectedSpamNumber(
@@ -592,6 +620,7 @@ private fun NumberSearchResultCard(
     matchedContact: DeviceContactEntry?,
     blockedRule: BlockedPrefixEntity?,
     mlAnalysis: SpamMlAnalysisResult,
+    onOpenDetails: () -> Unit,
     onInspectMlScore: () -> Unit,
     onCall: () -> Unit,
     onBlock: () -> Unit,
@@ -599,6 +628,7 @@ private fun NumberSearchResultCard(
 ) {
     val isBlocked = blockedRule != null
     OutlinedCard(
+        onClick = onOpenDetails,
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_number_search_result_card"),
@@ -770,6 +800,7 @@ private fun NumberSearchResultCard(
 private fun DeviceContactRow(
     contact: DeviceContactEntry,
     searchQuery: String,
+    onOpenDetails: () -> Unit,
     onCall: () -> Unit,
     onBlockPrefix: () -> Unit,
     modifier: Modifier = Modifier
@@ -797,6 +828,7 @@ private fun DeviceContactRow(
     }
 
     OutlinedCard(
+        onClick = onOpenDetails,
         modifier = modifier
             .fillMaxWidth()
             .testTag("contact_row_${contact.id}"),
@@ -887,6 +919,7 @@ private fun SwipeableCallLogItem(
     searchQuery: String,
     mlAnalysis: SpamMlAnalysisResult?,
     callerCategory: CallerCategoryResult?,
+    onOpenDetails: () -> Unit,
     onInspectMlScore: () -> Unit,
     onCallBack: () -> Unit,
     onBlockPrefix: () -> Unit,
@@ -994,6 +1027,7 @@ private fun SwipeableCallLogItem(
             searchQuery = searchQuery,
             mlAnalysis = mlAnalysis,
             callerCategory = callerCategory,
+            onOpenDetails = onOpenDetails,
             onInspectMlScore = onInspectMlScore,
             onCallBack = onCallBack,
             onBlockPrefix = onBlockPrefix
@@ -1007,6 +1041,7 @@ private fun DeviceCallLogRow(
     searchQuery: String,
     mlAnalysis: SpamMlAnalysisResult?,
     callerCategory: CallerCategoryResult?,
+    onOpenDetails: () -> Unit,
     onInspectMlScore: () -> Unit,
     onCallBack: () -> Unit,
     onBlockPrefix: () -> Unit,
@@ -1078,6 +1113,7 @@ private fun DeviceCallLogRow(
     }
 
     OutlinedCard(
+        onClick = onOpenDetails,
         modifier = modifier
             .fillMaxWidth()
             .testTag("device_call_row_${entry.id}"),

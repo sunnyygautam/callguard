@@ -18,6 +18,8 @@ import com.example.data.model.DailyBlockedCallsAggregator
 import com.example.data.repository.AddPrefixResult
 import com.example.data.repository.BlockedCallLogRepository
 import com.example.data.repository.CallRecordingRepository
+import com.example.data.repository.ContactDetailProfile
+import com.example.data.repository.ContactPhoneDetail
 import com.example.data.repository.DeviceCallLogEntry
 import com.example.data.repository.DeviceCallLogRepository
 import com.example.data.repository.DeviceContactEntry
@@ -34,6 +36,7 @@ import com.example.ml.UnknownCallerCategorizer
 import com.example.telecom.BatteryOptimizationStatus
 import com.example.telecom.CallRecordingPlayer
 import com.example.telecom.CallScreeningStatus
+import com.example.telecom.CallSessionManager
 import com.example.telecom.PhoneNumberMatcher
 import com.example.telecom.RecordingPlaybackState
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +85,7 @@ data class CallGuardUiState(
     val selectedTab: CallGuardTab = CallGuardTab.HOME,
     val isBlockedListScreenOpen: Boolean = false,
     val isCallRecordingsScreenOpen: Boolean = false,
+    val selectedContactDetail: ContactDetailUiState? = null,
     val selectedBlockedMatchType: String = BlockedMatchType.EXACT_NUMBER,
     val prefixInput: String = "",
     val labelInput: String = "",
@@ -196,10 +200,17 @@ class CallGuardViewModel(
         @StringRes val prefixErrorRes: Int? = null
     )
 
+    private data class SelectedContactDetailRaw(
+        val profile: ContactDetailProfile,
+        val fetchedCallHistory: List<DeviceCallLogEntry> = emptyList(),
+        val isLoadingDetails: Boolean = false
+    )
+
     private data class PhoneUiState(
         val selectedTab: CallGuardTab = CallGuardTab.HOME,
         val isBlockedListScreenOpen: Boolean = false,
         val isCallRecordingsScreenOpen: Boolean = false,
+        val selectedContactDetail: SelectedContactDetailRaw? = null,
         val hasRecordAudioPermission: Boolean = false,
         val batteryOptimizationStatus: BatteryOptimizationStatus = BatteryOptimizationStatus(),
         val dialerInput: String = "",
@@ -254,6 +265,7 @@ class CallGuardViewModel(
     private val recordingPlayer = CallRecordingPlayer()
     private val summarizingRecordingIds = MutableStateFlow<Set<Long>>(emptySet())
     private var contactSearchJob: Job? = null
+    private var contactDetailJob: Job? = null
     private var lastContactsRefreshMs: Long = 0L
     private var lastCallHistoryRefreshMs: Long = 0L
     private val formState = MutableStateFlow(FormState())
@@ -389,10 +401,63 @@ class CallGuardViewModel(
             null
         }
 
+        val selectedDetailUi = phone.selectedContactDetail?.let { rawDetail ->
+            val targetNumbers = buildSet {
+                if (rawDetail.profile.primaryNumber.isNotBlank()) add(rawDetail.profile.primaryNumber)
+                rawDetail.profile.phoneNumbers.forEach { if (it.number.isNotBlank()) add(it.number) }
+            }
+            val inMemoryMatches = ContactHistoryMatcher.filterHistoryForNumbers(
+                allLogs = visibleCallLogs,
+                targetNumbers = targetNumbers
+            )
+            val mergedById = LinkedHashMap<Long, DeviceCallLogEntry>()
+            rawDetail.fetchedCallHistory.forEach { entry ->
+                if (entry.id !in phone.dismissedCallLogIds) {
+                    mergedById[entry.id] = entry
+                }
+            }
+            inMemoryMatches.forEach { entry ->
+                mergedById.putIfAbsent(entry.id, entry)
+            }
+            val mergedHistory = mergedById.values.sortedByDescending { it.dateMillis }
+            val matchedRule = if (rawDetail.profile.primaryNumber.isNotBlank()) {
+                PhoneNumberMatcher.findMatchingPrefix(rawDetail.profile.primaryNumber, activePrefixes)
+            } else {
+                null
+            }
+            val detailMl = if (rawDetail.profile.primaryNumber.isNotBlank()) {
+                SpamMlAnalysisService.analyzeNumber(
+                    rawNumber = rawDetail.profile.primaryNumber,
+                    activeManualPrefixes = activePrefixes,
+                    isHiddenOrPrivate = false,
+                    isStirShakenFailed = false,
+                    isKnownContact = rawDetail.profile.isSavedContact
+                )
+            } else {
+                null
+            }
+            val detailCategory = if (!rawDetail.profile.isSavedContact) {
+                mergedHistory.firstNotNullOfOrNull { entry ->
+                    analytics.historyAnalytics.categories[entry.id]
+                }
+            } else {
+                null
+            }
+            ContactDetailUiState(
+                profile = rawDetail.profile,
+                callHistory = mergedHistory,
+                isLoadingDetails = rawDetail.isLoadingDetails,
+                mlAnalysis = detailMl,
+                callerCategory = detailCategory,
+                matchedBlockedRule = matchedRule
+            )
+        }
+
         CallGuardUiState(
             selectedTab = phone.selectedTab,
             isBlockedListScreenOpen = phone.isBlockedListScreenOpen,
             isCallRecordingsScreenOpen = phone.isCallRecordingsScreenOpen,
+            selectedContactDetail = selectedDetailUi,
             selectedBlockedMatchType = core.form.selectedMatchType,
             prefixInput = core.form.prefixInput,
             labelInput = core.form.labelInput,
@@ -444,9 +509,18 @@ class CallGuardViewModel(
     init {
         refreshDeviceContacts()
         refreshDeviceCallHistory()
+        viewModelScope.launch {
+            spamPrefsRepository.settings.collect { settings ->
+                CallSessionManager.updateHardwareButtonSettings(
+                    volumeSilenceEnabled = settings.volumeButtonSilenceEnabled,
+                    powerRejectEnabled = settings.powerButtonRejectEnabled
+                )
+            }
+        }
     }
 
     override fun onCleared() {
+        contactDetailJob?.cancel()
         recordingPlayer.release()
         super.onCleared()
     }
@@ -455,16 +529,118 @@ class CallGuardViewModel(
         if (tab != CallGuardTab.SHIELD) {
             recordingPlayer.stop()
         }
+        if (tab != CallGuardTab.HOME) {
+            contactDetailJob?.cancel()
+        }
         phoneUiState.update {
             it.copy(
                 selectedTab = tab,
                 isBlockedListScreenOpen = if (tab != CallGuardTab.SHIELD) false else it.isBlockedListScreenOpen,
-                isCallRecordingsScreenOpen = if (tab != CallGuardTab.SHIELD) false else it.isCallRecordingsScreenOpen
+                isCallRecordingsScreenOpen = if (tab != CallGuardTab.SHIELD) false else it.isCallRecordingsScreenOpen,
+                selectedContactDetail = if (tab != CallGuardTab.HOME) null else it.selectedContactDetail
             )
         }
         if (tab == CallGuardTab.HOME || tab == CallGuardTab.KEYPAD) {
             refreshDeviceContacts()
             refreshDeviceCallHistory()
+        }
+    }
+
+    fun openContactDetailFromCall(entry: DeviceCallLogEntry) {
+        openContactDetail(
+            rawNumber = entry.number,
+            fallbackName = entry.cachedName,
+            initialSavedContact = entry.cachedName != null
+        )
+    }
+
+    fun openContactDetailFromContact(contact: DeviceContactEntry) {
+        openContactDetail(
+            rawNumber = contact.phoneNumber,
+            fallbackName = contact.displayName,
+            initialSavedContact = true
+        )
+    }
+
+    fun openContactDetailFromNumber(rawNumber: String, fallbackName: String?) {
+        openContactDetail(
+            rawNumber = rawNumber,
+            fallbackName = fallbackName,
+            initialSavedContact = fallbackName != null
+        )
+    }
+
+    fun closeContactDetail() {
+        contactDetailJob?.cancel()
+        phoneUiState.update { it.copy(selectedContactDetail = null) }
+    }
+
+    private fun openContactDetail(
+        rawNumber: String,
+        fallbackName: String?,
+        initialSavedContact: Boolean
+    ) {
+        val cleaned = rawNumber.trim()
+        val normalized = PhoneNumberMatcher.normalize(cleaned)
+        val initialProfile = ContactDetailProfile(
+            displayName = fallbackName?.takeIf { it.isNotBlank() } ?: cleaned,
+            primaryNumber = cleaned,
+            normalizedPrimaryNumber = normalized,
+            isSavedContact = initialSavedContact,
+            phoneNumbers = if (cleaned.isNotEmpty()) {
+                listOf(
+                    ContactPhoneDetail(
+                        number = cleaned,
+                        normalizedNumber = normalized,
+                        label = "Phone"
+                    )
+                )
+            } else {
+                emptyList()
+            }
+        )
+
+        phoneUiState.update {
+            it.copy(
+                selectedTab = CallGuardTab.HOME,
+                selectedContactDetail = SelectedContactDetailRaw(
+                    profile = initialProfile,
+                    fetchedCallHistory = emptyList(),
+                    isLoadingDetails = cleaned.isNotEmpty()
+                )
+            )
+        }
+
+        contactDetailJob?.cancel()
+        if (cleaned.isEmpty()) return
+
+        contactDetailJob = viewModelScope.launch {
+            val enrichedProfile = deviceContactsRepository.fetchContactProfileByNumber(
+                phoneNumber = cleaned,
+                fallbackName = fallbackName
+            )
+            val targetNumbers = buildSet {
+                add(cleaned)
+                if (enrichedProfile.primaryNumber.isNotBlank()) add(enrichedProfile.primaryNumber)
+                enrichedProfile.phoneNumbers.forEach { if (it.number.isNotBlank()) add(it.number) }
+            }
+            val fullHistory = deviceCallLogRepository.fetchCallHistoryForNumbers(
+                targetNumbers = targetNumbers,
+                limit = 100
+            )
+            phoneUiState.update { current ->
+                if (current.selectedContactDetail == null) {
+                    current
+                } else {
+                    current.copy(
+                        selectedContactDetail = SelectedContactDetailRaw(
+                            profile = enrichedProfile,
+                            fetchedCallHistory = fullHistory,
+                            isLoadingDetails = false
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -961,6 +1137,26 @@ class CallGuardViewModel(
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             spamPrefsRepository.setNotificationsEnabled(enabled)
+        }
+    }
+
+    fun setVolumeButtonSilenceEnabled(enabled: Boolean) {
+        CallSessionManager.updateHardwareButtonSettings(
+            volumeSilenceEnabled = enabled,
+            powerRejectEnabled = CallSessionManager.isPowerButtonRejectEnabled
+        )
+        viewModelScope.launch {
+            spamPrefsRepository.setVolumeButtonSilenceEnabled(enabled)
+        }
+    }
+
+    fun setPowerButtonRejectEnabled(enabled: Boolean) {
+        CallSessionManager.updateHardwareButtonSettings(
+            volumeSilenceEnabled = CallSessionManager.isVolumeButtonSilenceEnabled,
+            powerRejectEnabled = enabled
+        )
+        viewModelScope.launch {
+            spamPrefsRepository.setPowerButtonRejectEnabled(enabled)
         }
     }
 

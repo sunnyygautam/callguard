@@ -21,6 +21,30 @@ data class DeviceContactEntry(
 )
 
 /**
+ * A single phone number entry belonging to a contact (with its type label such as Mobile/Work).
+ */
+data class ContactPhoneDetail(
+    val number: String,
+    val normalizedNumber: String,
+    val label: String
+)
+
+/**
+ * Full contact profile displayed on the Google Phone–style Contact Details screen.
+ */
+data class ContactDetailProfile(
+    val displayName: String,
+    val primaryNumber: String,
+    val normalizedPrimaryNumber: String,
+    val contactId: Long? = null,
+    val lookupUriString: String? = null,
+    val isSavedContact: Boolean = false,
+    val phoneNumbers: List<ContactPhoneDetail> = emptyList(),
+    val emails: List<String> = emptyList(),
+    val organization: String? = null
+)
+
+/**
  * Repository reading device contacts via [ContactsContract.CommonDataKinds.Phone.CONTENT_URI].
  */
 class DeviceContactsRepository(
@@ -288,6 +312,214 @@ class DeviceContactsRepository(
             // Permission revoked concurrently
         } catch (_: Exception) {
             // Ignore malformed URI edge cases
+        }
+    }
+
+    /**
+     * Loads full contact details (display name, all phone numbers with labels, emails,
+     * organization, and system lookup URI) for [phoneNumber] via [ContactsContract].
+     * Safely returns an unsaved profile when permission is missing or no saved contact matches.
+     */
+    suspend fun fetchContactProfileByNumber(
+        phoneNumber: String,
+        fallbackName: String? = null
+    ): ContactDetailProfile = withContext(Dispatchers.IO) {
+        val cleanedNumber = phoneNumber.trim()
+        val normalized = PhoneNumberMatcher.normalize(cleanedNumber)
+        val fallbackPhoneList = if (cleanedNumber.isNotEmpty()) {
+            listOf(
+                ContactPhoneDetail(
+                    number = cleanedNumber,
+                    normalizedNumber = normalized,
+                    label = "Phone"
+                )
+            )
+        } else {
+            emptyList()
+        }
+        val fallbackProfile = ContactDetailProfile(
+            displayName = fallbackName?.takeIf { it.isNotBlank() } ?: cleanedNumber,
+            primaryNumber = cleanedNumber,
+            normalizedPrimaryNumber = normalized,
+            isSavedContact = false,
+            phoneNumbers = fallbackPhoneList
+        )
+
+        if (cleanedNumber.isEmpty() || !hasContactsPermission()) {
+            return@withContext fallbackProfile
+        }
+
+        val lookupMatch = lookupContactIdentity(cleanedNumber)
+            ?: normalized.takeIf { it.isNotEmpty() && it != cleanedNumber }?.let {
+                lookupContactIdentity(it)
+            }
+            ?: return@withContext fallbackProfile
+
+        val contactId = lookupMatch.contactId
+        val lookupUri = ContactsContract.Contacts.getLookupUri(contactId, lookupMatch.lookupKey)
+        val phones = queryContactPhones(contactId).ifEmpty { fallbackPhoneList }
+        val emails = queryContactEmails(contactId)
+        val organization = queryContactOrganization(contactId)
+
+        val resolvedPrimary = phones.firstOrNull {
+            val pDigits = it.normalizedNumber.removePrefix("+")
+            val qDigits = normalized.removePrefix("+")
+            pDigits.isNotEmpty() && qDigits.isNotEmpty() && (
+                pDigits == qDigits ||
+                    (pDigits.length >= 10 && qDigits.length >= 10 &&
+                        pDigits.takeLast(10) == qDigits.takeLast(10))
+                )
+        }?.number ?: cleanedNumber
+
+        ContactDetailProfile(
+            displayName = lookupMatch.displayName.ifBlank { fallbackProfile.displayName },
+            primaryNumber = resolvedPrimary,
+            normalizedPrimaryNumber = PhoneNumberMatcher.normalize(resolvedPrimary),
+            contactId = contactId,
+            lookupUriString = lookupUri?.toString(),
+            isSavedContact = true,
+            phoneNumbers = phones,
+            emails = emails,
+            organization = organization
+        )
+    }
+
+    private data class LookupIdentity(
+        val contactId: Long,
+        val lookupKey: String,
+        val displayName: String
+    )
+
+    private fun lookupContactIdentity(phoneNumber: String): LookupIdentity? {
+        val lookupUri = Uri.withAppendedPath(
+            ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+            Uri.encode(phoneNumber)
+        )
+        val projection = arrayOf(
+            ContactsContract.PhoneLookup.CONTACT_ID,
+            ContactsContract.PhoneLookup.LOOKUP_KEY,
+            ContactsContract.PhoneLookup.DISPLAY_NAME
+        )
+        return try {
+            context.contentResolver.query(lookupUri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idIdx = cursor.getColumnIndex(ContactsContract.PhoneLookup.CONTACT_ID)
+                    val keyIdx = cursor.getColumnIndex(ContactsContract.PhoneLookup.LOOKUP_KEY)
+                    val nameIdx = cursor.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME)
+                    val contactId = if (idIdx >= 0) cursor.getLong(idIdx) else return@use null
+                    val lookupKey = if (keyIdx >= 0) cursor.getString(keyIdx).orEmpty() else ""
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty().trim() else ""
+                    LookupIdentity(contactId, lookupKey, name)
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun queryContactPhones(contactId: Long): List<ContactPhoneDetail> {
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.TYPE,
+            ContactsContract.CommonDataKinds.Phone.LABEL
+        )
+        val results = mutableListOf<ContactPhoneDetail>()
+        val seen = HashSet<String>()
+        try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+                arrayOf(contactId.toString()),
+                null
+            )?.use { cursor ->
+                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val typeIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
+                val labelIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LABEL)
+                while (cursor.moveToNext()) {
+                    val raw = if (numIdx >= 0) cursor.getString(numIdx).orEmpty().trim() else ""
+                    if (raw.isBlank()) continue
+                    val normalized = PhoneNumberMatcher.normalize(raw)
+                    val dedupeKey = normalized.ifEmpty { raw }
+                    if (!seen.add(dedupeKey)) continue
+                    val type = if (typeIdx >= 0) cursor.getInt(typeIdx) else ContactsContract.CommonDataKinds.Phone.TYPE_OTHER
+                    val customLabel = if (labelIdx >= 0) cursor.getString(labelIdx) else null
+                    val typeLabel = ContactsContract.CommonDataKinds.Phone.getTypeLabel(
+                        context.resources,
+                        type,
+                        customLabel
+                    )?.toString()?.takeIf { it.isNotBlank() } ?: "Phone"
+                    results.add(
+                        ContactPhoneDetail(
+                            number = raw,
+                            normalizedNumber = normalized,
+                            label = typeLabel
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            // Return whatever was collected
+        }
+        return results
+    }
+
+    private fun queryContactEmails(contactId: Long): List<String> {
+        val projection = arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS)
+        val results = mutableListOf<String>()
+        val seen = HashSet<String>()
+        try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                projection,
+                "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?",
+                arrayOf(contactId.toString()),
+                null
+            )?.use { cursor ->
+                val addrIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Email.ADDRESS)
+                while (cursor.moveToNext()) {
+                    val email = if (addrIdx >= 0) cursor.getString(addrIdx).orEmpty().trim() else ""
+                    if (email.isNotBlank() && seen.add(email.lowercase())) {
+                        results.add(email)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Ignore provider errors
+        }
+        return results
+    }
+
+    private fun queryContactOrganization(contactId: Long): String? {
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Organization.COMPANY,
+            ContactsContract.CommonDataKinds.Organization.TITLE
+        )
+        return try {
+            context.contentResolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                projection,
+                "${ContactsContract.Data.CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
+                arrayOf(
+                    contactId.toString(),
+                    ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE
+                ),
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val companyIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Organization.COMPANY)
+                    val titleIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Organization.TITLE)
+                    val company = if (companyIdx >= 0) cursor.getString(companyIdx).orEmpty().trim() else ""
+                    val title = if (titleIdx >= 0) cursor.getString(titleIdx).orEmpty().trim() else ""
+                    listOf(title, company).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { null }
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 }

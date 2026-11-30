@@ -132,4 +132,81 @@ class DeviceCallLogRepository(
 
             entries
         }
+
+    /**
+     * Queries up to [limit] matching calls from Android's [CallLog.Calls] provider for any
+     * phone number in [targetNumbers], matching normalized and last-10-digit equivalents.
+     */
+    suspend fun fetchCallHistoryForNumbers(
+        targetNumbers: Collection<String>,
+        limit: Int = 100
+    ): List<DeviceCallLogEntry> = withContext(Dispatchers.IO) {
+        if (!hasCallLogPermission() || targetNumbers.isEmpty()) return@withContext emptyList()
+
+        val projection = arrayOf(
+            CallLog.Calls._ID,
+            CallLog.Calls.NUMBER,
+            CallLog.Calls.CACHED_NAME,
+            CallLog.Calls.TYPE,
+            CallLog.Calls.DATE,
+            CallLog.Calls.DURATION
+        )
+
+        val matched = mutableListOf<DeviceCallLogEntry>()
+        try {
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${CallLog.Calls.DATE} DESC"
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndexOrThrow(CallLog.Calls._ID)
+                val numberIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
+                val nameIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME)
+                val typeIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
+                val dateIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
+                val durationIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
+
+                var scanned = 0
+                val maxScan = 1_500
+                while (cursor.moveToNext() && matched.size < limit && scanned < maxScan) {
+                    scanned++
+                    val rawNumber = cursor.getString(numberIdx).orEmpty().trim()
+                    if (rawNumber.isBlank()) continue
+                    if (targetNumbers.none { target ->
+                            com.example.ui.ContactHistoryMatcher.numbersMatch(rawNumber, target)
+                        }
+                    ) {
+                        continue
+                    }
+
+                    val rawType = cursor.getInt(typeIdx)
+                    val mappedType = when (rawType) {
+                        CallLog.Calls.INCOMING_TYPE -> DeviceCallType.INCOMING
+                        CallLog.Calls.OUTGOING_TYPE -> DeviceCallType.OUTGOING
+                        CallLog.Calls.MISSED_TYPE -> DeviceCallType.MISSED
+                        CallLog.Calls.REJECTED_TYPE,
+                        CallLog.Calls.BLOCKED_TYPE -> DeviceCallType.REJECTED
+                        else -> DeviceCallType.INCOMING
+                    }
+
+                    matched.add(
+                        DeviceCallLogEntry(
+                            id = cursor.getLong(idIdx),
+                            number = rawNumber,
+                            cachedName = cursor.getString(nameIdx)?.takeIf { it.isNotBlank() },
+                            type = mappedType,
+                            dateMillis = cursor.getLong(dateIdx),
+                            durationSeconds = cursor.getLong(durationIdx).coerceAtLeast(0L)
+                        )
+                    )
+                }
+            }
+        } catch (_: SecurityException) {
+            return@withContext emptyList()
+        }
+
+        matched
+    }
 }

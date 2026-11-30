@@ -34,6 +34,7 @@ data class ActiveCallUiState(
     val connectTimeMillis: Long,
     val isMuted: Boolean = false,
     val isSpeakerOn: Boolean = false,
+    val isRingerSilenced: Boolean = false,
     val isRecording: Boolean = false,
     val recordingStartedAtMillis: Long = 0L,
     val recordingError: String? = null
@@ -48,8 +49,24 @@ object CallSessionManager {
     private var activeCall: Call? = null
     private var serviceRef: WeakReference<CallGuardInCallService>? = null
 
+    @Volatile
+    var isVolumeButtonSilenceEnabled: Boolean = true
+        private set
+
+    @Volatile
+    var isPowerButtonRejectEnabled: Boolean = true
+        private set
+
     private val _activeCallState = MutableStateFlow<ActiveCallUiState?>(null)
     val activeCallState: StateFlow<ActiveCallUiState?> = _activeCallState.asStateFlow()
+
+    fun updateHardwareButtonSettings(
+        volumeSilenceEnabled: Boolean,
+        powerRejectEnabled: Boolean
+    ) {
+        isVolumeButtonSilenceEnabled = volumeSilenceEnabled
+        isPowerButtonRejectEnabled = powerRejectEnabled
+    }
 
     fun attachService(service: CallGuardInCallService) {
         serviceRef = WeakReference(service)
@@ -125,6 +142,28 @@ object CallSessionManager {
         }
     }
 
+    /**
+     * Silences the active incoming call ringtone and vibration without rejecting the call
+     * (e.g., when the user presses a hardware Volume button while ringing).
+     */
+    fun silenceRinger(): Boolean {
+        val current = _activeCallState.value ?: return false
+        if (current.state != CallLifecycleState.RINGING) return false
+        serviceRef?.get()?.silenceIncomingRinger()
+        onRingerSilenced()
+        return true
+    }
+
+    fun onRingerSilenced() {
+        _activeCallState.update { current ->
+            if (current?.state == CallLifecycleState.RINGING) {
+                current.copy(isRingerSilenced = true)
+            } else {
+                current
+            }
+        }
+    }
+
     fun toggleMute() {
         val service = serviceRef?.get() ?: return
         val currentlyMuted = _activeCallState.value?.isMuted ?: false
@@ -188,6 +227,11 @@ object CallSessionManager {
             connectTimeMillis = connectTime,
             isMuted = previous?.isMuted ?: false,
             isSpeakerOn = previous?.isSpeakerOn ?: false,
+            isRingerSilenced = if (callState == CallLifecycleState.RINGING) {
+                previous?.isRingerSilenced ?: false
+            } else {
+                false
+            },
             isRecording = previous?.isRecording ?: false,
             recordingStartedAtMillis = previous?.recordingStartedAtMillis ?: 0L,
             recordingError = previous?.recordingError

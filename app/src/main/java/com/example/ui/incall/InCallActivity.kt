@@ -3,6 +3,7 @@ package com.example.ui.incall
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -148,6 +150,33 @@ class InCallActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val currentState = CallSessionManager.activeCallState.value?.state
+        if (currentState == CallLifecycleState.RINGING) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP,
+                KeyEvent.KEYCODE_VOLUME_DOWN,
+                KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                    if (CallSessionManager.isVolumeButtonSilenceEnabled) {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            CallSessionManager.silenceRinger()
+                        }
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_POWER -> {
+                    if (CallSessionManager.isPowerButtonRejectEnabled) {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            CallSessionManager.rejectOrDisconnectCall()
+                        }
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     @Suppress("DEPRECATION")
@@ -328,6 +357,36 @@ private fun InCallScreen(
                     modifier = Modifier.testTag("incall_status_text")
                 )
 
+                // Ringer Silenced Pill Indicator (after pressing Volume button while ringing)
+                AnimatedVisibility(
+                    visible = callState.state == CallLifecycleState.RINGING && callState.isRingerSilenced
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
+                        modifier = Modifier.testTag("incall_ringer_silenced_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsOff,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.90f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.incall_ringer_silenced_badge),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
                 // Live Call Recording Pill Indicator
                 AnimatedVisibility(visible = callState.isRecording) {
                     Surface(
@@ -420,11 +479,35 @@ private fun InCallScreen(
                 verticalArrangement = Arrangement.spacedBy(28.dp)
             ) {
                 if (callState.state == CallLifecycleState.RINGING) {
-                    // Incoming Call: Swipe up to Answer or Reject
-                    IncomingCallSwipeControls(
-                        onAnswer = onAnswer,
-                        onReject = onRejectOrEnd
-                    )
+                    // Incoming Call: Swipe up to Answer or Reject + Hardware Button Hints
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        IncomingCallSwipeControls(
+                            onAnswer = onAnswer,
+                            onReject = onRejectOrEnd
+                        )
+
+                        val volEnabled = CallSessionManager.isVolumeButtonSilenceEnabled
+                        val pwrEnabled = CallSessionManager.isPowerButtonRejectEnabled
+                        val shortcutHint = when {
+                            volEnabled && pwrEnabled -> stringResource(R.string.incall_hardware_hint_both)
+                            volEnabled -> stringResource(R.string.incall_hardware_hint_volume)
+                            pwrEnabled -> stringResource(R.string.incall_hardware_hint_power)
+                            else -> null
+                        }
+                        if (shortcutHint != null) {
+                            Text(
+                                text = shortcutHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.60f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.testTag("incall_hardware_shortcut_hint")
+                            )
+                        }
+                    }
                 } else {
                     // Outgoing / Active Call Controls Grid + End Call CTA
                     Row(

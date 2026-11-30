@@ -136,7 +136,8 @@ fun CallGuardScreen(
     BackHandler(
         enabled = uiState.selectedTab != CallGuardTab.HOME &&
             !uiState.isBlockedListScreenOpen &&
-            !uiState.isCallRecordingsScreenOpen
+            !uiState.isCallRecordingsScreenOpen &&
+            uiState.selectedContactDetail == null
     ) {
         viewModel.selectTab(CallGuardTab.HOME)
     }
@@ -930,6 +931,8 @@ fun CallGuardScreen(
                                         onToggleRingtone = viewModel::setRingtoneEnabled,
                                         onToggleVibration = viewModel::setVibrationEnabled,
                                         onToggleNotifications = viewModel::setNotificationsEnabled,
+                                        onToggleVolumeSilence = viewModel::setVolumeButtonSilenceEnabled,
+                                        onTogglePowerReject = viewModel::setPowerButtonRejectEnabled,
                                         onRequestNotificationPermission = {
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                                 notificationPermissionLauncher.launch(
@@ -1042,7 +1045,12 @@ fun CallGuardScreen(
                             onRefreshCallHistory = { viewModel.refreshDeviceCallHistory(force = true) },
                             onQuickBlockNumber = viewModel::prefillBlockPrefixFromCall,
                             onSwipeBlockNumber = viewModel::quickBlockNumberFromSwipe,
+                            onUnblockRule = viewModel::deletePrefix,
                             onDeleteCallHistoryEntry = viewModel::deleteCallHistoryEntry,
+                            onOpenContactDetailFromCall = viewModel::openContactDetailFromCall,
+                            onOpenContactDetailFromContact = viewModel::openContactDetailFromContact,
+                            onOpenContactDetailFromNumber = viewModel::openContactDetailFromNumber,
+                            onCloseContactDetail = viewModel::closeContactDetail,
                             onShowMessage = { message ->
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar(message)
