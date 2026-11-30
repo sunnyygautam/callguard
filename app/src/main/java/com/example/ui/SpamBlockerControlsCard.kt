@@ -22,7 +22,7 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Vibration
-import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.CardDefaults
@@ -546,7 +546,7 @@ internal fun CallAlertsSettingsCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             SpamProtectionLayerRow(
-                icon = Icons.Outlined.VolumeOff,
+                icon = Icons.AutoMirrored.Outlined.VolumeOff,
                 title = stringResource(R.string.toggle_volume_silence_title),
                 description = stringResource(R.string.toggle_volume_silence_desc),
                 checked = settings.volumeButtonSilenceEnabled,
