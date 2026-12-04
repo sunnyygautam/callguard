@@ -45,9 +45,10 @@ CallGuard is a modern, offline-first Android phone and call-protection applicati
 
 ### 📞 Smart Dialer & In-Call Experience
 - **Home & Call History Feed:** Filter recent calls by **All**, **Incoming**, **Outgoing**, or **Missed**, search contacts and call logs simultaneously with anywhere-inside-string substring matching, and manage entries quickly with **swipe-to-delete** and **swipe-to-block** gestures.
+- **Contact Details & Recent History:** Tapping any recent call or contact opens a Google Phone–style Contact Details screen with quick actions (**Call**, **Text**, **Copy**, **Block/Unblock**, **Edit/Add Contact**, and **Share**), full contact info (all saved numbers, emails, and organization), spam/category badges, and an expandable **Recent** call history log with incoming/outgoing/missed stats at the bottom.
 - **Unknown Caller Auto-Categorization:** Automatically tags unknown numbers based on interaction frequency (e.g., *Frequent Caller*, *Potential Business*, *One-time Contact*) alongside on-device spam risk analysis.
 - **Quick Keypad & Suggestions:** Numeric dialpad placed prominently above live smart caller suggestions drawn from contacts and recent history.
-- **Custom Lockscreen In-Call UI:** Full-screen `InCallActivity` featuring animated **swipe-up Answer and Reject sliders**, mute, speakerphone, hold, DTMF keypad, and in-call recording controls.
+- **Custom Lockscreen In-Call UI & Hardware Controls:** Full-screen `InCallActivity` featuring animated **swipe-up Answer and Reject sliders**, mute, speakerphone, hold, DTMF keypad, and in-call recording controls—plus hardware shortcuts to **silence the ringer with the Volume buttons** and **reject incoming calls with the Power button** (configurable in Shield settings).
 
 ### 🛡️ Layered Call Protection & Screening
 - **Custom Blocked List & Prefixes:** Manually add exact phone numbers or number prefixes stored in Room and evaluated in real time by `PrefixCallScreeningService` before your phone rings.
@@ -80,7 +81,7 @@ CallGuard is a modern, offline-first Android phone and call-protection applicati
   - `PrefixCallScreeningService` (`CallScreeningService`) for real-time spam & prefix screening
 - **Persistence:**
   - **Room** (`2.7.0` with KSP) for blocked prefixes/numbers, blocked call logs, and call recordings
-  - **Jetpack DataStore Preferences** (`1.1.7`) for shield, audio, and alert settings
+  - **Jetpack DataStore Preferences** (`1.1.7`) for shield, audio, alert, and hardware call button settings
 - **Release Optimization:** R8 code minification (`isMinifyEnabled = true`), resource shrinking (`isShrinkResources = true`), WebP drawables, and Android App Bundle language/density/ABI splits.
 
 ---
