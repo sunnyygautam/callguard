@@ -18,6 +18,7 @@ import com.example.data.model.DailyBlockedCallsAggregator
 import com.example.data.repository.AddPrefixResult
 import com.example.data.repository.BlockedCallLogRepository
 import com.example.data.repository.CallRecordingRepository
+import com.example.data.repository.CarrierSpamAction
 import com.example.data.repository.ContactDetailProfile
 import com.example.data.repository.ContactPhoneDetail
 import com.example.data.repository.DeviceCallLogEntry
@@ -1113,6 +1114,18 @@ class CallGuardViewModel(
     fun setBlockSpoofedStirShakenCalls(enabled: Boolean) {
         viewModelScope.launch {
             spamPrefsRepository.setBlockSpoofedStirShakenCalls(enabled)
+        }
+    }
+
+    fun setBlockCarrierReportedSpam(enabled: Boolean) {
+        viewModelScope.launch {
+            spamPrefsRepository.setBlockCarrierReportedSpam(enabled)
+        }
+    }
+
+    fun setCarrierSpamAction(action: CarrierSpamAction) {
+        viewModelScope.launch {
+            spamPrefsRepository.setCarrierSpamAction(action)
         }
     }
 

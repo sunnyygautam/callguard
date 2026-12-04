@@ -48,6 +48,7 @@ object SpamMlAnalysisService {
     private const val W_MULTI_PATTERN_BONUS = 0.85
     private const val W_HIDDEN_OR_PRIVATE = 2.35
     private const val W_STIR_SHAKEN_FAILED = 2.95
+    private const val W_CARRIER_REPORTED_SPAM = 3.45
     private const val W_ENTROPY_DEFICIT = 1.45
     private const val W_ABNORMAL_LENGTH = 1.15
     private const val W_BEHAVIOR_ANOMALY = 1.65
@@ -66,7 +67,9 @@ object SpamMlAnalysisService {
         isKnownContact: Boolean = false,
         hasHealthyCallHistory: Boolean = false,
         behaviorAnomalyScore: Double = 0.0,
-        behaviorReasons: List<String> = emptyList()
+        behaviorReasons: List<String> = emptyList(),
+        isCarrierReportedSpam: Boolean = false,
+        carrierSpamLabel: String? = null
     ): SpamMlAnalysisResult {
         val normalized = PhoneNumberMatcher.normalize(rawNumber.orEmpty())
         val digitsOnly = normalized.removePrefix("+")
@@ -114,6 +117,14 @@ object SpamMlAnalysisService {
         if (isStirShakenFailed) {
             logit += W_STIR_SHAKEN_FAILED
             signals.add("Failed carrier STIR/SHAKEN caller verification")
+        }
+
+        // 4b. Carrier-reported spam warning (CNAP / network spam flag)
+        if (isCarrierReportedSpam) {
+            logit += W_CARRIER_REPORTED_SPAM
+            val label = carrierSpamLabel?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "Suspected Spam"
+            signals.add("Carrier reported spam: $label")
         }
 
         // 5. Shannon Digit Entropy deficit (robocall & spoofed numbers have lower digit entropy)

@@ -1,11 +1,16 @@
 package com.example
 
 import com.example.data.local.BlockedPrefixEntity
+import com.example.data.repository.CarrierSpamAction
 import com.example.data.repository.SpamBlockerSettings
+import com.example.telecom.CallSessionManager
+import com.example.telecom.CarrierSpamDetector
 import com.example.telecom.SpamBlockerEngine
 import com.example.telecom.SpamScreeningDecision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -210,5 +215,154 @@ class SpamBlockerEngineTest {
             )
         )
         assertEquals(SpamScreeningDecision.Allow, otherCaller)
+    }
+
+    @Test
+    fun `carrier spam detector flags common carrier CNAP labels and ignores normal names`() {
+        val spamLikely = CarrierSpamDetector.detectFromSignals(
+            callerDisplayName = "Spam Likely",
+            isCallerInContacts = false
+        )
+        assertTrue(spamLikely.isCarrierSpam)
+        assertEquals("Spam Likely", spamLikely.reportedLabel)
+
+        val scamLikely = CarrierSpamDetector.detectFromSignals(
+            callerDisplayName = "Scam Likely",
+            isCallerInContacts = false
+        )
+        assertTrue(scamLikely.isCarrierSpam)
+        assertEquals("Scam Likely", scamLikely.reportedLabel)
+
+        val fraudRisk = CarrierSpamDetector.detectFromSignals(
+            callerDisplayName = "Potential Fraud Risk",
+            isCallerInContacts = false
+        )
+        assertTrue(fraudRisk.isCarrierSpam)
+
+        val telemarketer = CarrierSpamDetector.detectFromSignals(
+            callerDisplayName = "Telemarketer",
+            isCallerInContacts = false
+        )
+        assertTrue(telemarketer.isCarrierSpam)
+
+        val normalContact = CarrierSpamDetector.detectFromSignals(
+            callerDisplayName = "Sarah Parker",
+            isCallerInContacts = false
+        )
+        assertFalse(normalContact.isCarrierSpam)
+    }
+
+    @Test
+    fun `carrier spam detector protects saved contacts and detects extra signals`() {
+        val savedContact = CarrierSpamDetector.detectFromSignals(
+            callerDisplayName = "Spam Likely",
+            isCallerInContacts = true
+        )
+        assertFalse(savedContact.isCarrierSpam)
+
+        val fromCarrierExtra = CarrierSpamDetector.detectFromSignals(
+            callerDisplayName = null,
+            carrierExtraSignals = listOf("Carrier Spam Warning"),
+            isCallerInContacts = false
+        )
+        assertTrue(fromCarrierExtra.isCarrierSpam)
+        assertEquals("Carrier Spam Warning", fromCarrierExtra.reportedLabel)
+    }
+
+    @Test
+    fun `carrier reported spam blocks or silences according to carrierSpamAction`() {
+        val blocked = SpamBlockerEngine.evaluateIncomingCall(
+            rawIncomingNumber = "+14155550177",
+            isHiddenOrPrivateCaller = false,
+            isStirShakenVerificationFailed = false,
+            activeManualPrefixes = emptyList(),
+            settings = SpamBlockerSettings(
+                isSpamBlockerEnabled = true,
+                blockCarrierReportedSpam = true,
+                carrierSpamAction = CarrierSpamAction.BLOCK,
+                blockBuiltInSpamSeries = false,
+                silenceOnlyMode = false
+            ),
+            isCallerInContacts = false,
+            isCarrierReportedSpam = true,
+            carrierSpamLabel = "Spam Likely"
+        )
+        assertTrue(blocked is SpamScreeningDecision.Block)
+        val blockDecision = blocked as SpamScreeningDecision.Block
+        assertEquals("Carrier Spam", blockDecision.matchedPrefix)
+        assertFalse(blockDecision.silenceOnly)
+        assertTrue(blockDecision.reasonLabel.contains("Spam Likely"))
+
+        val silenced = SpamBlockerEngine.evaluateIncomingCall(
+            rawIncomingNumber = "+14155550177",
+            isHiddenOrPrivateCaller = false,
+            isStirShakenVerificationFailed = false,
+            activeManualPrefixes = emptyList(),
+            settings = SpamBlockerSettings(
+                isSpamBlockerEnabled = true,
+                blockCarrierReportedSpam = true,
+                carrierSpamAction = CarrierSpamAction.SILENCE,
+                blockBuiltInSpamSeries = false,
+                silenceOnlyMode = false
+            ),
+            isCallerInContacts = false,
+            isCarrierReportedSpam = true,
+            carrierSpamLabel = "Scam Likely"
+        )
+        assertTrue(silenced is SpamScreeningDecision.Block)
+        val silenceDecision = silenced as SpamScreeningDecision.Block
+        assertEquals("Carrier Spam", silenceDecision.matchedPrefix)
+        assertTrue(silenceDecision.silenceOnly)
+
+        val disabled = SpamBlockerEngine.evaluateIncomingCall(
+            rawIncomingNumber = "+14155550177",
+            isHiddenOrPrivateCaller = false,
+            isStirShakenVerificationFailed = false,
+            activeManualPrefixes = emptyList(),
+            settings = SpamBlockerSettings(
+                isSpamBlockerEnabled = true,
+                blockCarrierReportedSpam = false,
+                carrierSpamAction = CarrierSpamAction.BLOCK,
+                blockBuiltInSpamSeries = false
+            ),
+            isCallerInContacts = false,
+            isCarrierReportedSpam = true,
+            carrierSpamLabel = "Spam Likely"
+        )
+        assertEquals(SpamScreeningDecision.Allow, disabled)
+
+        val savedContact = SpamBlockerEngine.evaluateIncomingCall(
+            rawIncomingNumber = "+14155550177",
+            isHiddenOrPrivateCaller = false,
+            isStirShakenVerificationFailed = false,
+            activeManualPrefixes = emptyList(),
+            settings = SpamBlockerSettings(
+                isSpamBlockerEnabled = true,
+                blockCarrierReportedSpam = true,
+                carrierSpamAction = CarrierSpamAction.BLOCK,
+                blockBuiltInSpamSeries = false
+            ),
+            isCallerInContacts = true,
+            isCarrierReportedSpam = true,
+            carrierSpamLabel = "Spam Likely"
+        )
+        assertEquals(SpamScreeningDecision.Allow, savedContact)
+    }
+
+    @Test
+    fun `screening silence handoff matches formatted numbers once and expires on consume`() {
+        CallSessionManager.markCallSilencedByScreening(
+            rawNumber = "+1 (415) 555-0188",
+            carrierSpamLabel = "Spam Likely"
+        )
+        val mismatch = CallSessionManager.consumeScreeningSilenceState("+14155550199")
+        assertNull(mismatch)
+
+        val consumed = CallSessionManager.consumeScreeningSilenceState("415-555-0188")
+        assertNotNull(consumed)
+        assertEquals("Spam Likely", consumed?.carrierSpamLabel)
+
+        val consumedTwice = CallSessionManager.consumeScreeningSilenceState("415-555-0188")
+        assertNull(consumedTwice)
     }
 }

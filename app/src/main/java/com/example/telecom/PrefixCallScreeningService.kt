@@ -91,13 +91,23 @@ class PrefixCallScreeningService : CallScreeningService() {
                     false
                 }
 
+                val carrierSpamReport = CarrierSpamDetector.extractFromCallDetails(
+                    callDetails = callDetails,
+                    isCallerInContacts = isCallerInContacts
+                )
+                val detectedCarrierLabel = carrierSpamReport.reportedLabel.takeIf {
+                    carrierSpamReport.isCarrierSpam && it.isNotBlank()
+                }
+
                 // Compute real-time on-device ML Spam Probability against local malicious patterns
                 val mlAnalysis = SpamMlAnalysisService.analyzeNumber(
                     rawNumber = rawIncomingNumber,
                     activeManualPrefixes = activePrefixes,
                     isHiddenOrPrivate = isHiddenOrPrivate,
                     isStirShakenFailed = isStirShakenFailed,
-                    isKnownContact = isCallerInContacts
+                    isKnownContact = isCallerInContacts,
+                    isCarrierReportedSpam = carrierSpamReport.isCarrierSpam,
+                    carrierSpamLabel = detectedCarrierLabel
                 )
 
                 val decision = SpamBlockerEngine.evaluateIncomingCall(
@@ -106,7 +116,9 @@ class PrefixCallScreeningService : CallScreeningService() {
                     isStirShakenVerificationFailed = isStirShakenFailed,
                     activeManualPrefixes = activePrefixes,
                     settings = settings,
-                    isCallerInContacts = isCallerInContacts
+                    isCallerInContacts = isCallerInContacts,
+                    isCarrierReportedSpam = carrierSpamReport.isCarrierSpam,
+                    carrierSpamLabel = detectedCarrierLabel
                 )
 
                 when (decision) {
@@ -117,6 +129,12 @@ class PrefixCallScreeningService : CallScreeningService() {
                                 "(reason='${decision.reasonLabel}', mlSpamProb=${mlAnalysis.probabilityPercent}%, " +
                                 "silenceOnly=${decision.silenceOnly})"
                         )
+                        if (decision.silenceOnly) {
+                            CallSessionManager.markCallSilencedByScreening(
+                                rawNumber = rawIncomingNumber,
+                                carrierSpamLabel = detectedCarrierLabel
+                            )
+                        }
                         // Respond to Android Telecom immediately for minimal latency.
                         respondBlockCall(callDetails, silenceOnly = decision.silenceOnly)
 

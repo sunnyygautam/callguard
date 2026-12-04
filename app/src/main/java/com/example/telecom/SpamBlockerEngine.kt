@@ -1,6 +1,7 @@
 package com.example.telecom
 
 import com.example.data.local.BlockedPrefixEntity
+import com.example.data.repository.CarrierSpamAction
 import com.example.data.repository.SpamBlockerSettings
 
 /**
@@ -92,7 +93,9 @@ object SpamBlockerEngine {
         isStirShakenVerificationFailed: Boolean,
         activeManualPrefixes: List<BlockedPrefixEntity>,
         settings: SpamBlockerSettings,
-        isCallerInContacts: Boolean = false
+        isCallerInContacts: Boolean = false,
+        isCarrierReportedSpam: Boolean = false,
+        carrierSpamLabel: String? = null
     ): SpamScreeningDecision {
         // 0. Do Not Disturb (Contacts Only) mode: automatically reject all calls not in Contacts
         if (settings.doNotDisturbEnabled) {
@@ -124,16 +127,7 @@ object SpamBlockerEngine {
             )
         }
 
-        // 3. Carrier STIR/SHAKEN spoofed caller-ID check (Android 11+)
-        if (settings.blockSpoofedStirShakenCalls && isStirShakenVerificationFailed) {
-            return SpamScreeningDecision.Block(
-                matchedPrefix = "STIR/SHAKEN",
-                reasonLabel = "Suspected Spoofed Spam",
-                silenceOnly = settings.silenceOnlyMode
-            )
-        }
-
-        // 4. User's active Blocked List (specific phone numbers & series/prefix rules)
+        // 3. User's active Blocked List (specific phone numbers & series/prefix rules)
         val matchedManualRule = PhoneNumberMatcher.findMatchingPrefix(
             incomingRawNumber = rawIncomingNumber,
             activePrefixes = activeManualPrefixes
@@ -151,7 +145,30 @@ object SpamBlockerEngine {
             )
         }
 
-        // 5. Built-in telemarketer & toll-free spam series check
+        // 4. Carrier-reported spam check (CNAP labels like "Spam Likely", "Scam Likely",
+        //    "Fraud Risk", or carrier spam extras) supporting both Block and Silence actions.
+        if (settings.blockCarrierReportedSpam && isCarrierReportedSpam && !isCallerInContacts) {
+            val shouldSilence = settings.silenceOnlyMode ||
+                settings.carrierSpamAction == CarrierSpamAction.SILENCE
+            val label = carrierSpamLabel?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "Carrier Reported Spam"
+            return SpamScreeningDecision.Block(
+                matchedPrefix = "Carrier Spam",
+                reasonLabel = if (shouldSilence) "$label (Silenced)" else label,
+                silenceOnly = shouldSilence
+            )
+        }
+
+        // 5. Carrier STIR/SHAKEN spoofed caller-ID check (Android 11+)
+        if (settings.blockSpoofedStirShakenCalls && isStirShakenVerificationFailed) {
+            return SpamScreeningDecision.Block(
+                matchedPrefix = "STIR/SHAKEN",
+                reasonLabel = "Suspected Spoofed Spam",
+                silenceOnly = settings.silenceOnlyMode
+            )
+        }
+
+        // 6. Built-in telemarketer & toll-free spam series check
         if (settings.blockBuiltInSpamSeries) {
             val matchedBuiltInRule = PhoneNumberMatcher.findMatchingPrefix(
                 incomingRawNumber = rawIncomingNumber,

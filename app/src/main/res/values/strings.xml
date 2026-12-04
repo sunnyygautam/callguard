@@ -120,6 +120,13 @@
     <string name="spam_toggle_private_desc">Reject anonymous, restricted, or hidden caller ID numbers</string>
     <string name="spam_toggle_spoofed_title">Block Spoofed Calls (STIR/SHAKEN)</string>
     <string name="spam_toggle_spoofed_desc">Reject calls that fail carrier caller-ID verification (Android 11+)</string>
+    <string name="spam_toggle_carrier_title">Carrier-Reported Spam Calls</string>
+    <string name="spam_toggle_carrier_desc">Block or silence incoming calls flagged as spam or scam by your carrier</string>
+    <string name="spam_carrier_action_label">Action when carrier reports spam:</string>
+    <string name="spam_carrier_action_block">Block Call</string>
+    <string name="spam_carrier_action_silence">Silence Call</string>
+    <string name="spam_carrier_silence_override_hint">Global Silence mode is on — carrier spam calls will be silenced instead of rejected.</string>
+    <string name="incall_carrier_spam_badge">Carrier Spam Alert • %1$s</string>
     <string name="spam_toggle_silence_title">Silence Instead of Reject</string>
     <string name="spam_toggle_silence_desc">Mute spam calls silently instead of immediately hanging up</string>
     <string name="cd_master_spam_switch">Enable or disable spam call blocker</string>

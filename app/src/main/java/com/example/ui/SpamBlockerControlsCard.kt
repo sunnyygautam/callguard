@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -22,10 +25,11 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Vibration
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.repository.CarrierSpamAction
 import com.example.data.repository.SpamBlockerSettings
 import com.example.ui.theme.ShieldWarningAmber
 
@@ -228,6 +233,8 @@ internal fun DoNotDisturbCard(
 internal fun SpamBlockerControlsCard(
     settings: SpamBlockerSettings,
     onToggleMaster: (Boolean) -> Unit,
+    onToggleCarrierSpam: (Boolean) -> Unit,
+    onSelectCarrierSpamAction: (CarrierSpamAction) -> Unit,
     onToggleBuiltInSeries: (Boolean) -> Unit,
     onToggleHiddenPrivate: (Boolean) -> Unit,
     onToggleSpoofedStirShaken: (Boolean) -> Unit,
@@ -366,6 +373,108 @@ internal fun SpamBlockerControlsCard(
             AnimatedVisibility(visible = settings.isSpamBlockerEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    SpamProtectionLayerRow(
+                        icon = Icons.Outlined.GppBad,
+                        title = stringResource(R.string.spam_toggle_carrier_title),
+                        description = stringResource(R.string.spam_toggle_carrier_desc),
+                        checked = settings.blockCarrierReportedSpam,
+                        onCheckedChange = onToggleCarrierSpam,
+                        testTag = "toggle_carrier_reported_spam"
+                    )
+
+                    AnimatedVisibility(visible = settings.blockCarrierReportedSpam) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 32.dp, bottom = 4.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.spam_carrier_action_label),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = settings.carrierSpamAction == CarrierSpamAction.BLOCK,
+                                        onClick = { onSelectCarrierSpamAction(CarrierSpamAction.BLOCK) },
+                                        label = {
+                                            Text(
+                                                text = stringResource(R.string.spam_carrier_action_block),
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Block,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
+                                            selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("carrier_spam_action_block")
+                                    )
+                                    FilterChip(
+                                        selected = settings.carrierSpamAction == CarrierSpamAction.SILENCE,
+                                        onClick = { onSelectCarrierSpamAction(CarrierSpamAction.SILENCE) },
+                                        label = {
+                                            Text(
+                                                text = stringResource(R.string.spam_carrier_action_silence),
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.NotificationsOff,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("carrier_spam_action_silence")
+                                    )
+                                }
+                                if (settings.silenceOnlyMode &&
+                                    settings.carrierSpamAction == CarrierSpamAction.BLOCK
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.spam_carrier_silence_override_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     SpamProtectionLayerRow(
                         icon = Icons.Outlined.Report,

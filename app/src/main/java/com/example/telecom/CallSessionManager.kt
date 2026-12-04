@@ -35,9 +35,21 @@ data class ActiveCallUiState(
     val isMuted: Boolean = false,
     val isSpeakerOn: Boolean = false,
     val isRingerSilenced: Boolean = false,
+    val carrierSpamLabel: String? = null,
     val isRecording: Boolean = false,
     val recordingStartedAtMillis: Long = 0L,
     val recordingError: String? = null
+)
+
+/**
+ * Short-lived handoff written by [PrefixCallScreeningService] when a call is silenced
+ * (rather than rejected) during pre-ring screening, consumed by [CallGuardInCallService]
+ * so it suppresses its local [IncomingCallRinger] and surfaces any carrier spam badge.
+ */
+data class ScreeningSilenceRecord(
+    val normalizedDigits: String,
+    val carrierSpamLabel: String?,
+    val timestampMs: Long
 )
 
 /**
@@ -46,8 +58,12 @@ data class ActiveCallUiState(
  */
 object CallSessionManager {
 
+    private const val SCREENING_SILENCE_TTL_MS = 15_000L
+
     private var activeCall: Call? = null
     private var serviceRef: WeakReference<CallGuardInCallService>? = null
+    private val screeningSilenceLock = Any()
+    private var pendingScreeningSilence: ScreeningSilenceRecord? = null
 
     @Volatile
     var isVolumeButtonSilenceEnabled: Boolean = true
@@ -68,6 +84,58 @@ object CallSessionManager {
         isPowerButtonRejectEnabled = powerRejectEnabled
     }
 
+    /**
+     * Records that [PrefixCallScreeningService] silenced an incoming call so
+     * [CallGuardInCallService] does not start its own ringtone/vibration when Telecom
+     * hands the ringing call to the default dialer.
+     */
+    fun markCallSilencedByScreening(
+        rawNumber: String?,
+        carrierSpamLabel: String? = null
+    ) {
+        val digits = rawNumber.orEmpty().filter { it.isDigit() }
+        synchronized(screeningSilenceLock) {
+            pendingScreeningSilence = ScreeningSilenceRecord(
+                normalizedDigits = digits,
+                carrierSpamLabel = carrierSpamLabel?.takeIf { it.isNotBlank() },
+                timestampMs = System.currentTimeMillis()
+            )
+        }
+    }
+
+    /**
+     * Consumes and returns a matching recent silence handoff if [PrefixCallScreeningService]
+     * just silenced this incoming call within the last [SCREENING_SILENCE_TTL_MS].
+     */
+    fun consumeScreeningSilenceState(rawNumber: String?): ScreeningSilenceRecord? {
+        val incomingDigits = rawNumber.orEmpty().filter { it.isDigit() }
+        val now = System.currentTimeMillis()
+        synchronized(screeningSilenceLock) {
+            val record = pendingScreeningSilence ?: return null
+            if (now - record.timestampMs > SCREENING_SILENCE_TTL_MS) {
+                pendingScreeningSilence = null
+                return null
+            }
+            val matches = when {
+                record.normalizedDigits.isEmpty() && incomingDigits.isEmpty() -> true
+                record.normalizedDigits.isEmpty() || incomingDigits.isEmpty() -> false
+                record.normalizedDigits == incomingDigits -> true
+                record.normalizedDigits.length >= 7 && incomingDigits.length >= 7 -> {
+                    val compareLen = minOf(10, record.normalizedDigits.length, incomingDigits.length)
+                    record.normalizedDigits.takeLast(compareLen) ==
+                        incomingDigits.takeLast(compareLen)
+                }
+                else -> false
+            }
+            return if (matches) {
+                pendingScreeningSilence = null
+                record
+            } else {
+                null
+            }
+        }
+    }
+
     fun attachService(service: CallGuardInCallService) {
         serviceRef = WeakReference(service)
     }
@@ -83,12 +151,12 @@ object CallSessionManager {
     fun onCallAdded(service: CallGuardInCallService, call: Call) {
         attachService(service)
         activeCall = call
-        publishCallState(call)
+        publishCallState(call, isNewCall = true)
     }
 
     fun onCallUpdated(call: Call) {
         if (activeCall === call) {
-            publishCallState(call)
+            publishCallState(call, isNewCall = false)
         }
     }
 
@@ -119,6 +187,20 @@ object CallSessionManager {
                 isRecording = isRecording,
                 recordingStartedAtMillis = if (isRecording) startedAtMillis else 0L,
                 recordingError = errorMessage
+            )
+        }
+    }
+
+    fun onCarrierSpamDetected(label: String, silenced: Boolean) {
+        val cleanLabel = label.trim().ifEmpty { return }
+        _activeCallState.update { current ->
+            current?.copy(
+                carrierSpamLabel = cleanLabel,
+                isRingerSilenced = if (current.state == CallLifecycleState.RINGING) {
+                    silenced || current.isRingerSilenced
+                } else {
+                    current.isRingerSilenced
+                }
             )
         }
     }
@@ -201,7 +283,7 @@ object CallSessionManager {
         call.stopDtmfTone()
     }
 
-    private fun publishCallState(call: Call) {
+    private fun publishCallState(call: Call, isNewCall: Boolean) {
         val details = call.details
         val rawNumber = details?.handle?.schemeSpecificPart.orEmpty().trim()
         val callerName = details?.callerDisplayName?.takeIf { it.isNotBlank() }
@@ -211,7 +293,7 @@ object CallSessionManager {
         } else {
             callState == CallLifecycleState.RINGING
         }
-        val previous = _activeCallState.value
+        val previous = if (isNewCall) null else _activeCallState.value
         val connectTime = when {
             details != null && details.connectTimeMillis > 0L -> details.connectTimeMillis
             callState == CallLifecycleState.ACTIVE && (previous?.connectTimeMillis ?: 0L) == 0L ->
@@ -232,6 +314,7 @@ object CallSessionManager {
             } else {
                 false
             },
+            carrierSpamLabel = previous?.carrierSpamLabel,
             isRecording = previous?.isRecording ?: false,
             recordingStartedAtMillis = previous?.recordingStartedAtMillis ?: 0L,
             recordingError = previous?.recordingError

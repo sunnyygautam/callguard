@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -356,6 +357,42 @@ private fun InCallScreen(
                     color = ShieldActiveEmerald,
                     modifier = Modifier.testTag("incall_status_text")
                 )
+
+                // Carrier-Reported Spam Alert Pill Indicator (shown when carrier spam is silenced)
+                val carrierSpamLabel = callState.carrierSpamLabel
+                AnimatedVisibility(visible = !carrierSpamLabel.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = CrimsonError.copy(alpha = 0.24f),
+                        border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.72f)),
+                        modifier = Modifier.testTag("incall_carrier_spam_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GppBad,
+                                contentDescription = null,
+                                tint = Color(0xFFFFB4AB),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.incall_carrier_spam_badge,
+                                    carrierSpamLabel.orEmpty()
+                                ),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
 
                 // Ringer Silenced Pill Indicator (after pressing Volume button while ringing)
                 AnimatedVisibility(

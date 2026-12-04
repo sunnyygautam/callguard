@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -13,6 +14,21 @@ import kotlinx.coroutines.flow.map
 private val Context.spamBlockerDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "call_guard_spam_blocker_prefs"
 )
+
+/**
+ * Action to take when a mobile carrier reports an incoming call as spam (e.g., "Spam Likely",
+ * "Scam Likely", or carrier spam metadata).
+ */
+enum class CarrierSpamAction {
+    BLOCK,
+    SILENCE;
+
+    companion object {
+        fun fromStoredValue(raw: String?): CarrierSpamAction {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: BLOCK
+        }
+    }
+}
 
 /**
  * User-configurable spam blocking, ringtone, vibration, and notification settings
@@ -24,6 +40,8 @@ data class SpamBlockerSettings(
     val blockBuiltInSpamSeries: Boolean = true,
     val blockHiddenPrivateCalls: Boolean = false,
     val blockSpoofedStirShakenCalls: Boolean = true,
+    val blockCarrierReportedSpam: Boolean = true,
+    val carrierSpamAction: CarrierSpamAction = CarrierSpamAction.BLOCK,
     val silenceOnlyMode: Boolean = false,
     val ringtoneEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
@@ -48,6 +66,8 @@ class SpamBlockerPreferencesRepository(
         val BLOCK_BUILTIN_SPAM_SERIES = booleanPreferencesKey("block_builtin_spam_series")
         val BLOCK_HIDDEN_PRIVATE_CALLS = booleanPreferencesKey("block_hidden_private_calls")
         val BLOCK_SPOOFED_STIR_SHAKEN = booleanPreferencesKey("block_spoofed_stir_shaken")
+        val BLOCK_CARRIER_REPORTED_SPAM = booleanPreferencesKey("block_carrier_reported_spam")
+        val CARRIER_SPAM_ACTION = stringPreferencesKey("carrier_spam_action")
         val SILENCE_ONLY_MODE = booleanPreferencesKey("silence_only_mode")
         val RINGTONE_ENABLED = booleanPreferencesKey("ringtone_enabled")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
@@ -66,6 +86,8 @@ class SpamBlockerPreferencesRepository(
             blockBuiltInSpamSeries = prefs[Keys.BLOCK_BUILTIN_SPAM_SERIES] ?: true,
             blockHiddenPrivateCalls = prefs[Keys.BLOCK_HIDDEN_PRIVATE_CALLS] ?: false,
             blockSpoofedStirShakenCalls = prefs[Keys.BLOCK_SPOOFED_STIR_SHAKEN] ?: true,
+            blockCarrierReportedSpam = prefs[Keys.BLOCK_CARRIER_REPORTED_SPAM] ?: true,
+            carrierSpamAction = CarrierSpamAction.fromStoredValue(prefs[Keys.CARRIER_SPAM_ACTION]),
             silenceOnlyMode = prefs[Keys.SILENCE_ONLY_MODE] ?: false,
             ringtoneEnabled = prefs[Keys.RINGTONE_ENABLED] ?: true,
             vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
@@ -98,6 +120,14 @@ class SpamBlockerPreferencesRepository(
 
     suspend fun setBlockSpoofedStirShakenCalls(enabled: Boolean) {
         context.spamBlockerDataStore.edit { it[Keys.BLOCK_SPOOFED_STIR_SHAKEN] = enabled }
+    }
+
+    suspend fun setBlockCarrierReportedSpam(enabled: Boolean) {
+        context.spamBlockerDataStore.edit { it[Keys.BLOCK_CARRIER_REPORTED_SPAM] = enabled }
+    }
+
+    suspend fun setCarrierSpamAction(action: CarrierSpamAction) {
+        context.spamBlockerDataStore.edit { it[Keys.CARRIER_SPAM_ACTION] = action.name }
     }
 
     suspend fun setSilenceOnlyMode(enabled: Boolean) {
@@ -156,6 +186,8 @@ class SpamBlockerPreferencesRepository(
             prefs[Keys.BLOCK_BUILTIN_SPAM_SERIES] = restored.blockBuiltInSpamSeries
             prefs[Keys.BLOCK_HIDDEN_PRIVATE_CALLS] = restored.blockHiddenPrivateCalls
             prefs[Keys.BLOCK_SPOOFED_STIR_SHAKEN] = restored.blockSpoofedStirShakenCalls
+            prefs[Keys.BLOCK_CARRIER_REPORTED_SPAM] = restored.blockCarrierReportedSpam
+            prefs[Keys.CARRIER_SPAM_ACTION] = restored.carrierSpamAction.name
             prefs[Keys.SILENCE_ONLY_MODE] = restored.silenceOnlyMode
             prefs[Keys.RINGTONE_ENABLED] = restored.ringtoneEnabled
             prefs[Keys.VIBRATION_ENABLED] = restored.vibrationEnabled

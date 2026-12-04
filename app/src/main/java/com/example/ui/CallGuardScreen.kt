@@ -878,6 +878,8 @@ fun CallGuardScreen(
                                     SpamBlockerControlsCard(
                                         settings = uiState.spamBlockerSettings,
                                         onToggleMaster = viewModel::setSpamBlockerEnabled,
+                                        onToggleCarrierSpam = viewModel::setBlockCarrierReportedSpam,
+                                        onSelectCarrierSpamAction = viewModel::setCarrierSpamAction,
                                         onToggleBuiltInSeries = viewModel::setBlockBuiltInSpamSeries,
                                         onToggleHiddenPrivate = viewModel::setBlockHiddenPrivateCalls,
                                         onToggleSpoofedStirShaken = viewModel::setBlockSpoofedStirShakenCalls,

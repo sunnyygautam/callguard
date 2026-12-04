@@ -5,6 +5,7 @@ import com.example.data.backup.CallGuardBackupPayload
 import com.example.data.local.BlockedCallLogEntity
 import com.example.data.local.BlockedMatchType
 import com.example.data.local.BlockedPrefixEntity
+import com.example.data.repository.CarrierSpamAction
 import com.example.data.repository.DeviceContactEntry
 import com.example.data.repository.SpamBlockerSettings
 import org.junit.Assert.assertEquals
@@ -128,6 +129,8 @@ class BackupJsonSerializerTest {
                 blockBuiltInSpamSeries = false,
                 blockHiddenPrivateCalls = true,
                 blockSpoofedStirShakenCalls = false,
+                blockCarrierReportedSpam = false,
+                carrierSpamAction = CarrierSpamAction.SILENCE,
                 silenceOnlyMode = true,
                 ringtoneEnabled = false,
                 vibrationEnabled = false,

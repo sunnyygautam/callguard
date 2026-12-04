@@ -3,6 +3,7 @@ package com.example.data.backup
 import com.example.data.local.BlockedCallLogEntity
 import com.example.data.local.BlockedMatchType
 import com.example.data.local.BlockedPrefixEntity
+import com.example.data.repository.CarrierSpamAction
 import com.example.data.repository.DeviceContactEntry
 import com.example.data.repository.SpamBlockerSettings
 import java.text.SimpleDateFormat
@@ -109,6 +110,8 @@ object BackupJsonSerializer {
             append("    \"blockBuiltInSpamSeries\": ").append(settings.blockBuiltInSpamSeries).append(",\n")
             append("    \"blockHiddenPrivateCalls\": ").append(settings.blockHiddenPrivateCalls).append(",\n")
             append("    \"blockSpoofedStirShakenCalls\": ").append(settings.blockSpoofedStirShakenCalls).append(",\n")
+            append("    \"blockCarrierReportedSpam\": ").append(settings.blockCarrierReportedSpam).append(",\n")
+            append("    \"carrierSpamAction\": ").append(quote(settings.carrierSpamAction.name)).append(",\n")
             append("    \"silenceOnlyMode\": ").append(settings.silenceOnlyMode).append(",\n")
             append("    \"ringtoneEnabled\": ").append(settings.ringtoneEnabled).append(",\n")
             append("    \"vibrationEnabled\": ").append(settings.vibrationEnabled).append(",\n")
@@ -204,6 +207,10 @@ object BackupJsonSerializer {
                 blockBuiltInSpamSeries = obj.boolOrDefault("blockBuiltInSpamSeries", defaults.blockBuiltInSpamSeries),
                 blockHiddenPrivateCalls = obj.boolOrDefault("blockHiddenPrivateCalls", defaults.blockHiddenPrivateCalls),
                 blockSpoofedStirShakenCalls = obj.boolOrDefault("blockSpoofedStirShakenCalls", defaults.blockSpoofedStirShakenCalls),
+                blockCarrierReportedSpam = obj.boolOrDefault("blockCarrierReportedSpam", defaults.blockCarrierReportedSpam),
+                carrierSpamAction = CarrierSpamAction.fromStoredValue(
+                    obj.stringOrDefault("carrierSpamAction", defaults.carrierSpamAction.name)
+                ),
                 silenceOnlyMode = obj.boolOrDefault("silenceOnlyMode", defaults.silenceOnlyMode),
                 ringtoneEnabled = obj.boolOrDefault("ringtoneEnabled", defaults.ringtoneEnabled),
                 vibrationEnabled = obj.boolOrDefault("vibrationEnabled", defaults.vibrationEnabled),

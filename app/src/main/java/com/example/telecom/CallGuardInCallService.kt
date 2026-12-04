@@ -14,8 +14,13 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.data.local.CallGuardDatabase
 import com.example.data.local.CallRecordingEntity
+import com.example.data.repository.BlockedCallLogRepository
 import com.example.data.repository.CallRecordingRepository
+import com.example.data.repository.CarrierSpamAction
+import com.example.data.repository.DeviceContactsRepository
 import com.example.data.repository.SpamBlockerPreferencesRepository
+import com.example.data.repository.SpamBlockerSettings
+import com.example.ml.SpamMlAnalysisService
 import com.example.ui.incall.InCallActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Android Telecom [InCallService] implementation giving CallGuard complete ownership of
@@ -36,6 +42,7 @@ class CallGuardInCallService : InCallService() {
     private val callCallbacks = mutableMapOf<Call, Call.Callback>()
     private val ringingCalls = mutableSetOf<Call>()
     private val autoRecordAttemptedCalls = mutableSetOf<Call>()
+    private val carrierSpamHandledCalls = mutableSetOf<Call>()
     private var isScreenOffReceiverRegistered = false
 
     /**
@@ -72,6 +79,15 @@ class CallGuardInCallService : InCallService() {
         SpamBlockerPreferencesRepository(applicationContext)
     }
 
+    private val blockedCallLogRepository: BlockedCallLogRepository by lazy {
+        val db = CallGuardDatabase.getInstance(applicationContext)
+        BlockedCallLogRepository(db.blockedCallLogDao())
+    }
+
+    private val deviceContactsRepository: DeviceContactsRepository by lazy {
+        DeviceContactsRepository(applicationContext)
+    }
+
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         Log.i(TAG, "onCallAdded: handle=${call.details?.handle}")
@@ -91,6 +107,12 @@ class CallGuardInCallService : InCallService() {
             override fun onDetailsChanged(call: Call, details: Call.Details) {
                 CallSessionManager.onCallUpdated(call)
                 syncActiveCallNotification()
+                if (extractCallState(call) == Call.STATE_RINGING) {
+                    serviceScope.launch {
+                        val settings = prefsRepository.getCurrentSettings()
+                        evaluateCarrierSpamWhileRinging(call, settings)
+                    }
+                }
             }
         }
 
@@ -114,6 +136,7 @@ class CallGuardInCallService : InCallService() {
             unregisterScreenOffReceiver()
         }
         autoRecordAttemptedCalls.remove(call)
+        carrierSpamHandledCalls.remove(call)
         ringer.stop()
         stopAndPersistActiveRecording()
 
@@ -136,6 +159,7 @@ class CallGuardInCallService : InCallService() {
         ringingCalls.clear()
         unregisterScreenOffReceiver()
         autoRecordAttemptedCalls.clear()
+        carrierSpamHandledCalls.clear()
         ringer.stop()
         stopAndPersistActiveRecording()
         CallNotificationManager.cancelCallNotification(applicationContext)
@@ -272,14 +296,38 @@ class CallGuardInCallService : InCallService() {
             Call.STATE_RINGING -> {
                 ringingCalls.add(call)
                 registerScreenOffReceiver()
+
+                // Check if PrefixCallScreeningService already silenced this incoming call
+                val rawNumber = call.details?.handle?.schemeSpecificPart
+                val screeningSilence = CallSessionManager.consumeScreeningSilenceState(rawNumber)
+                if (screeningSilence != null) {
+                    silenceIncomingRinger()
+                    if (!screeningSilence.carrierSpamLabel.isNullOrBlank()) {
+                        carrierSpamHandledCalls.add(call)
+                        CallSessionManager.onCarrierSpamDetected(
+                            label = screeningSilence.carrierSpamLabel,
+                            silenced = true
+                        )
+                    }
+                }
+
                 serviceScope.launch {
                     val settings = prefsRepository.getCurrentSettings()
                     CallSessionManager.updateHardwareButtonSettings(
                         volumeSilenceEnabled = settings.volumeButtonSilenceEnabled,
                         powerRejectEnabled = settings.powerButtonRejectEnabled
                     )
-                    // Re-verify call is still ringing and was not already silenced by Volume button
-                    val isAlreadySilenced =
+
+                    // Inspect Telecom details for carrier-reported spam (handles late CNAP
+                    // labels or devices where CallScreeningService was bypassed).
+                    val rejectedAsCarrierSpam = evaluateCarrierSpamWhileRinging(call, settings)
+                    if (rejectedAsCarrierSpam) {
+                        return@launch
+                    }
+
+                    // Re-verify call is still ringing and was not silenced by screening,
+                    // carrier spam action, or hardware Volume button.
+                    val isAlreadySilenced = screeningSilence != null ||
                         CallSessionManager.activeCallState.value?.isRingerSilenced == true
                     if (extractCallState(call) == Call.STATE_RINGING) {
                         if (!isAlreadySilenced) {
@@ -340,6 +388,7 @@ class CallGuardInCallService : InCallService() {
                 val wasUnansweredIncoming = ringingCalls.remove(call)
                 if (ringingCalls.isEmpty()) unregisterScreenOffReceiver()
                 autoRecordAttemptedCalls.remove(call)
+                carrierSpamHandledCalls.remove(call)
                 ringer.stop()
                 stopAndPersistActiveRecording()
                 CallNotificationManager.cancelCallNotification(applicationContext)
@@ -377,6 +426,92 @@ class CallGuardInCallService : InCallService() {
                 CallNotificationManager.showCallNotification(applicationContext, currentState)
             }
         }
+    }
+
+    /**
+     * Checks [Call.Details] while ringing for carrier-reported spam CNAP/IMS flags.
+     *
+     * @return `true` if the incoming call was actively rejected/blocked (caller should NOT
+     * start the ringer); `false` if the call remains ringing (either normal or silenced).
+     */
+    private suspend fun evaluateCarrierSpamWhileRinging(
+        call: Call,
+        settings: SpamBlockerSettings
+    ): Boolean {
+        if (extractCallState(call) != Call.STATE_RINGING) return false
+        if (!settings.isSpamBlockerEnabled || !settings.blockCarrierReportedSpam) return false
+        if (call in carrierSpamHandledCalls) return false
+
+        val rawNumber = call.details?.handle?.schemeSpecificPart
+        val isCallerInContacts = if (!rawNumber.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                deviceContactsRepository.isNumberInContacts(rawNumber)
+            }
+        } else {
+            false
+        }
+
+        val report = CarrierSpamDetector.extractFromCallDetails(
+            callDetails = call.details,
+            isCallerInContacts = isCallerInContacts
+        )
+        if (!report.isCarrierSpam) return false
+        if (extractCallState(call) != Call.STATE_RINGING) return false
+
+        carrierSpamHandledCalls.add(call)
+        val shouldSilenceOnly = settings.silenceOnlyMode ||
+            settings.carrierSpamAction == CarrierSpamAction.SILENCE
+
+        if (shouldSilenceOnly) {
+            Log.i(TAG, "Silencing carrier-reported spam call (${report.reportedLabel})")
+            silenceIncomingRinger()
+            CallSessionManager.onCarrierSpamDetected(
+                label = report.reportedLabel,
+                silenced = true
+            )
+            syncActiveCallNotification()
+            return false
+        }
+
+        Log.i(TAG, "Blocking carrier-reported spam call (${report.reportedLabel})")
+        ringer.stop()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            call.reject(Call.REJECT_REASON_DECLINED)
+        } else {
+            @Suppress("DEPRECATION")
+            call.reject(false, null)
+        }
+
+        val mlAnalysis = SpamMlAnalysisService.analyzeNumber(
+            rawNumber = rawNumber,
+            activeManualPrefixes = emptyList(),
+            isHiddenOrPrivate = rawNumber.isNullOrBlank(),
+            isStirShakenFailed = false,
+            isKnownContact = false,
+            isCarrierReportedSpam = true,
+            carrierSpamLabel = report.reportedLabel
+        )
+        persistenceScope.launch {
+            runCatching {
+                val logged = blockedCallLogRepository.logBlockedCall(
+                    incomingRawNumber = rawNumber,
+                    matchedPrefix = "Carrier Spam",
+                    reasonLabel = "Carrier reported: ${report.reportedLabel}",
+                    spamProbability = mlAnalysis.probabilityPercent,
+                    mlReason = mlAnalysis.topReason
+                )
+                if (settings.notificationsEnabled) {
+                    CallNotificationManager.showBlockedSpamNotification(
+                        context = applicationContext,
+                        phoneNumber = logged.phoneNumber,
+                        matchedRuleLabel = "Carrier Spam (${report.reportedLabel} • ${mlAnalysis.probabilityPercent}% Spam)"
+                    )
+                }
+            }.onFailure { err ->
+                Log.e(TAG, "Failed to log carrier-reported spam call into Room", err)
+            }
+        }
+        return true
     }
 
     @Suppress("DEPRECATION")
