@@ -96,28 +96,50 @@ CallGuard is a modern, offline-first Android phone and call-protection applicati
 
 ## 🚀 Getting Started & Building from Source
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/sunnyygautam/callguard.git
-   cd callguard
-   ```
+### 1. Clone the Repository
 
-2. **Ensure your Android SDK is configured:**
+```bash
+git clone https://github.com/sunnyygautam/callguard.git
+cd callguard
+```
+
+### 2. Generate the Local `debug.keystore`
+
+The debug build configuration expects a `debug.keystore` file in the project root directory. Generate it once using `keytool` (update the `-keystore` path to match your local project directory if needed):
+
+```bash
+keytool -genkeypair -v -keystore "D:\Android Studio\Projects\CallGuard\debug.keystore" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+```
+
+### 3. Build & Run Using Android Studio
+
+1. **Open the project:** Launch **Android Studio**, choose **File → Open…**, and select the cloned `callguard` root folder.
+2. **Verify Gradle JDK & Android SDK:**
+   - Open **Settings / Preferences → Build, Execution, Deployment → Build Tools → Gradle** and ensure **Gradle JDK** is set to **JDK 21** (e.g., Temurin 21 or JetBrains Runtime 21).
+   - Open **Tools → SDK Manager** and verify **Android SDK Platform 36** is installed.
+3. **Sync Gradle:** Wait for Android Studio to finish syncing dependencies (or click **File → Sync Project with Gradle Files**).
+4. **Run on a Device or Emulator:**
+   - Connect a physical Android device (with USB Debugging enabled) or start an Android Virtual Device (API 24+).
+   - Select the `app` run configuration in the top toolbar and click **Run (▶)**.
+5. **Build a Debug APK (Optional):**
+   - Choose **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+   - The generated APK will be located at `app/build/outputs/apk/debug/app-debug.apk`.
+
+### 4. Build & Test from the Command Line
+
+1. **Ensure your Android SDK is configured:**
    Make sure `ANDROID_HOME` or `ANDROID_SDK_ROOT` points to your local Android SDK installation.
-
-3. **Build the Debug APK:**
+2. **Build the Debug APK:**
    ```bash
    gradle :app:assembleDebug
    ```
    The generated APK will be located at:
    `app/build/outputs/apk/debug/app-debug.apk`
-
-4. **Run Unit Tests:**
+3. **Run Unit Tests:**
    ```bash
    gradle :app:testDebugUnitTest
    ```
-
-5. **Install and Launch (via ADB):**
+4. **Install and Launch (via ADB):**
    ```bash
    gradle :app:installDebug
    adb shell am start -n com.aistudio.callguard.vxrqpk/com.example.MainActivity
