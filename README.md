@@ -25,16 +25,22 @@ CallGuard is a modern, offline-first Android phone and call-protection applicati
   </tr>
   <tr>
     <td align="center">
-      <img src="public/assets/aistudio/screenshot_4_e8ed29ea.png" alt="Shield Tab - Background Stability, Do Not Disturb, and Spam Call Blocker" width="260" /><br />
-      <sub><b>Protection</b> — Battery Stability, DND &amp; Spam Rules</sub>
+      <img src="public/assets/aistudio/screenshot_1_4ddda7a0.png" alt="Shield Tab - Do Not Disturb and Spam Call Blocker with Carrier-Reported Spam Controls" width="260" /><br />
+      <sub><b>Spam Blocker</b> — Carrier Spam (Block/Silence), DND &amp; STIR/SHAKEN</sub>
     </td>
     <td align="center">
-      <img src="public/assets/aistudio/screenshot_5_2caa0b9f.png" alt="Shield Tab - Call Recording and Ringtone Settings" width="260" /><br />
-      <sub><b>Audio &amp; Alerts</b> — Call Recording &amp; Notifications</sub>
+      <img src="public/assets/aistudio/screenshot_2_b32146fe.png" alt="Shield Tab - Call Recording, Ringtone, Vibration, and Hardware Call Button Controls" width="260" /><br />
+      <sub><b>Audio &amp; Controls</b> — Recording, Alerts &amp; Volume/Power Shortcuts</sub>
     </td>
     <td align="center">
-      <img src="public/assets/aistudio/screenshot_6_7725b18f.png" alt="Shield Tab - JSON Backup and Restore, Blocked List, and History" width="260" /><br />
-      <sub><b>Data &amp; Rules</b> — JSON Backup, Blocked List &amp; History</sub>
+      <img src="public/assets/aistudio/screenshot_3_622c4964.png" alt="Shield Tab - JSON Backup and Restore, Blocked List, and Blocked Call History" width="260" /><br />
+      <sub><b>Backup &amp; Rules</b> — JSON Export/Restore, Blocked List &amp; History</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="3">
+      <img src="public/assets/aistudio/screenshot_4_b14862ab.png" alt="Blocked List Screen - Exact Phone Numbers and Prefix Series Manager" width="260" /><br />
+      <sub><b>Blocked List</b> — Manage Exact Numbers &amp; Spam Prefix Series</sub>
     </td>
   </tr>
 </table>
@@ -48,15 +54,16 @@ CallGuard is a modern, offline-first Android phone and call-protection applicati
 - **Contact Details & Recent History:** Tapping any recent call or contact opens a Google Phone–style Contact Details screen with quick actions (**Call**, **Text**, **Copy**, **Block/Unblock**, **Edit/Add Contact**, and **Share**), full contact info (all saved numbers, emails, and organization), spam/category badges, and an expandable **Recent** call history log with incoming/outgoing/missed stats at the bottom.
 - **Unknown Caller Auto-Categorization:** Automatically tags unknown numbers based on interaction frequency (e.g., *Frequent Caller*, *Potential Business*, *One-time Contact*) alongside on-device spam risk analysis.
 - **Quick Keypad & Suggestions:** Numeric dialpad placed prominently above live smart caller suggestions drawn from contacts and recent history.
-- **Custom Lockscreen In-Call UI & Hardware Controls:** Full-screen `InCallActivity` featuring animated **swipe-up Answer and Reject sliders**, mute, speakerphone, hold, DTMF keypad, and in-call recording controls—plus hardware shortcuts to **silence the ringer with the Volume buttons** and **reject incoming calls with the Power button** (configurable in Shield settings).
+- **Custom Lockscreen In-Call UI & Hardware Controls:** Full-screen `InCallActivity` featuring animated **swipe-up Answer and Reject sliders**, mute, speakerphone, hold, DTMF keypad, in-call recording controls, live **Carrier Spam Alert** and **Ringer Silenced** status pills, and hardware shortcuts to **silence the ringer with the Volume buttons** and **reject incoming calls with the Power button** (configurable in Shield settings).
 
 ### 🛡️ Layered Call Protection & Screening
-- **Custom Blocked List & Prefixes:** Manually add exact phone numbers or number prefixes stored in Room and evaluated in real time by `PrefixCallScreeningService` before your phone rings.
+- **Custom Blocked List & Prefixes:** Manually add exact phone numbers or number prefixes (with one-tap common telemarketer series chips) stored in Room and evaluated in real time by `PrefixCallScreeningService` before your phone rings.
 - **Multi-Layer Spam Blocker:**
+  - **Carrier-Reported Spam Calls (Block or Silence):** Detects incoming calls flagged by your carrier via Telecom CNAP labels (such as *Spam Likely*, *Scam Likely*, *Potential Spam*, *Fraud Risk*, *Telemarketer*, *Robocall*, or *Nuisance Likely*) or carrier/IMS call extras across both `PrefixCallScreeningService` and `CallGuardInCallService` (including late CNAP updates while ringing). Choose whether to **Block Call** (auto-reject and log) or **Silence Call** (mute ringtone & vibration and display a **Carrier Spam Alert** badge on screen), while automatically protecting saved contacts.
   - Auto-block common telemarketer and toll-free series (`+91140`, `+1800`, `+1888`, `+1877`).
   - Reject spoofed calls failing **STIR/SHAKEN** carrier verification (Android 11+).
   - Block private, restricted, or hidden caller IDs.
-  - Optional **Silence Instead of Reject** mode and contacts-only **Do Not Disturb** mode.
+  - Optional global **Silence Instead of Reject** mode and contacts-only **Do Not Disturb** mode.
 - **7-Day Blocked Summary:** Interactive bar chart tracking blocked calls over the last 7 days, daily peak, and active rule count, plus a full exportable Blocked Call History log.
 - **Background Stability:** Guided battery optimization exclusion flow (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) to keep call screening and call recording reliable when the screen is locked.
 
@@ -65,7 +72,7 @@ CallGuard is a modern, offline-first Android phone and call-protection applicati
 - **100% On-Device Conversation Summaries:** Decodes recorded audio locally via `MediaExtractor`/`MediaCodec` for voice-activity metrics, runs offline Android 13+ `SpeechRecognizer` when available, and applies local extractive NLP to generate summaries, action items, and topic tags—never uploading audio to any server.
 
 ### 💾 Backup, Privacy & Personalization
-- **Local JSON Backup & Restore:** Export and restore your Blocked Numbers & Prefixes, Call & Shield Settings, Blocked Call History, and optional Contact List via a local `.json` file.
+- **Local JSON Backup & Restore:** Export and restore your Blocked Numbers & Prefixes, Call & Shield Settings (including carrier-spam rules and hardware call button shortcuts), Blocked Call History, and optional Contact List via a local `.json` file.
 - **Material You Dynamic Color:** Adapts automatically to your Android 12+ wallpaper color palette with full dark/light theme and edge-to-edge support.
 - **Zero-Network Privacy:** Declares **no `INTERNET` permission** in `AndroidManifest.xml`—every rule, recording, summary, and log stays strictly on your device.
 
@@ -77,11 +84,11 @@ CallGuard is a modern, offline-first Android phone and call-protection applicati
 - **UI:** Jetpack Compose (Material Design 3, Material You Dynamic Color, Compose Compiler stability configuration)
 - **Architecture:** MVVM with unidirectional `StateFlow` UI state and off-main-thread analytics pipelines (`Dispatchers.Default` / `Dispatchers.IO`)
 - **Telecom Integration:**
-  - `CallGuardInCallService` (`InCallService`) & `CallSessionManager` for full dialer ownership
-  - `PrefixCallScreeningService` (`CallScreeningService`) for real-time spam & prefix screening
+  - `CallGuardInCallService` (`InCallService`) & `CallSessionManager` for full dialer ownership, screening-to-dialer silence handoff, and late CNAP carrier-spam enforcement
+  - `PrefixCallScreeningService` (`CallScreeningService`) & `CarrierSpamDetector` for real-time spam, carrier-spam, and prefix screening
 - **Persistence:**
   - **Room** (`2.7.0` with KSP) for blocked prefixes/numbers, blocked call logs, and call recordings
-  - **Jetpack DataStore Preferences** (`1.1.7`) for shield, audio, alert, and hardware call button settings
+  - **Jetpack DataStore Preferences** (`1.1.7`) for shield, carrier-spam action, audio, alert, and hardware call button settings
 - **Release Optimization:** R8 code minification (`isMinifyEnabled = true`), resource shrinking (`isShrinkResources = true`), WebP drawables, and Android App Bundle language/density/ABI splits.
 
 ---
