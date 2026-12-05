@@ -4,7 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Build
+import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.DisconnectCause
@@ -41,9 +43,11 @@ class CallGuardInCallService : InCallService() {
     private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val callCallbacks = mutableMapOf<Call, Call.Callback>()
     private val ringingCalls = mutableSetOf<Call>()
+    private val silencedRingingCalls = mutableSetOf<Call>()
     private val autoRecordAttemptedCalls = mutableSetOf<Call>()
     private val carrierSpamHandledCalls = mutableSetOf<Call>()
-    private var isScreenOffReceiverRegistered = false
+    private var isRingingReceiversRegistered = false
+    private var ringingStartedElapsedMs = 0L
 
     /**
      * Listens for [Intent.ACTION_SCREEN_OFF] strictly while an incoming call is ringing.
@@ -59,6 +63,47 @@ class CallGuardInCallService : InCallService() {
             Log.i(TAG, "Power button pressed while ringing — rejecting incoming call")
             ringer.stop()
             CallSessionManager.rejectOrDisconnectCall()
+        }
+    }
+
+    /**
+     * Fallback listener for physical Volume Up/Down presses on Android devices or OEM builds
+     * where volume keys change stream volume / ringer mode directly instead of dispatching to
+     * [InCallService.onSilenceRinger] or [InCallActivity.dispatchKeyEvent] (for example, on
+     * pre-Android 10 devices or when an incoming call is shown as a heads-up notification).
+     */
+    private val volumeButtonSilenceReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (ringingCalls.isEmpty()) return
+            if (!CallSessionManager.isVolumeButtonSilenceEnabled) return
+
+            when (intent?.action) {
+                ACTION_VOLUME_CHANGED -> {
+                    val newVolume = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
+                    val prevVolume = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
+                    val elapsedSinceRing = SystemClock.elapsedRealtime() - ringingStartedElapsedMs
+                    // Ignore any immediate registration echo when volume didn't change
+                    if (elapsedSinceRing < VOLUME_BROADCAST_GUARD_MS && newVolume == prevVolume) {
+                        return
+                    }
+                    Log.i(TAG, "Volume key change detected while ringing — silencing incoming call")
+                    silenceIncomingRinger()
+                }
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                    val elapsedSinceRing = SystemClock.elapsedRealtime() - ringingStartedElapsedMs
+                    if (elapsedSinceRing < VOLUME_BROADCAST_GUARD_MS) return
+                    val mode = intent.getIntExtra(
+                        AudioManager.EXTRA_RINGER_MODE,
+                        AudioManager.RINGER_MODE_NORMAL
+                    )
+                    if (mode == AudioManager.RINGER_MODE_SILENT ||
+                        mode == AudioManager.RINGER_MODE_VIBRATE
+                    ) {
+                        Log.i(TAG, "Ringer mode changed to $mode while ringing — silencing incoming call")
+                        silenceIncomingRinger()
+                    }
+                }
+            }
         }
     }
 
@@ -132,8 +177,9 @@ class CallGuardInCallService : InCallService() {
             call.unregisterCallback(callback)
         }
         ringingCalls.remove(call)
+        silencedRingingCalls.remove(call)
         if (ringingCalls.isEmpty()) {
-            unregisterScreenOffReceiver()
+            unregisterRingingReceivers()
         }
         autoRecordAttemptedCalls.remove(call)
         carrierSpamHandledCalls.remove(call)
@@ -142,6 +188,26 @@ class CallGuardInCallService : InCallService() {
 
         CallSessionManager.onCallRemoved(call)
         CallNotificationManager.cancelCallNotification(applicationContext)
+    }
+
+    /**
+     * Invoked by Android Telecom (API 29+) whenever the system silences the ringer — most
+     * notably when the user presses Volume Up or Volume Down during an incoming call while
+     * `IN_CALL_SERVICE_RINGING=true` is declared in AndroidManifest.xml.
+     * Because `PhoneWindowManager` consumes Volume keys at the OS level during ringing calls
+     * before `InCallActivity.dispatchKeyEvent()` sees them, overriding this callback is
+     * essential to stop [IncomingCallRinger].
+     */
+    override fun onSilenceRinger() {
+        super.onSilenceRinger()
+        if (CallSessionManager.isVolumeButtonSilenceEnabled ||
+            CallSessionManager.activeCallState.value?.isRingerSilenced == true
+        ) {
+            Log.i(TAG, "onSilenceRinger() invoked by Android Telecom — stopping ringer")
+            silencedRingingCalls.addAll(ringingCalls)
+            ringer.stop()
+            CallSessionManager.onRingerSilenced()
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -157,7 +223,8 @@ class CallGuardInCallService : InCallService() {
         }
         callCallbacks.clear()
         ringingCalls.clear()
-        unregisterScreenOffReceiver()
+        silencedRingingCalls.clear()
+        unregisterRingingReceivers()
         autoRecordAttemptedCalls.clear()
         carrierSpamHandledCalls.clear()
         ringer.stop()
@@ -169,7 +236,7 @@ class CallGuardInCallService : InCallService() {
     }
 
     override fun onDestroy() {
-        unregisterScreenOffReceiver()
+        unregisterRingingReceivers()
         serviceScope.cancel()
         persistenceScope.cancel()
         super.onDestroy()
@@ -180,15 +247,17 @@ class CallGuardInCallService : InCallService() {
      * to silence any system ringer) without disconnecting the incoming call.
      */
     fun silenceIncomingRinger() {
+        silencedRingingCalls.addAll(ringingCalls)
         ringer.stop()
+        CallSessionManager.onRingerSilenced()
         runCatching {
             getSystemService(TelecomManager::class.java)?.silenceRinger()
         }
-        CallSessionManager.onRingerSilenced()
     }
 
-    private fun registerScreenOffReceiver() {
-        if (isScreenOffReceiverRegistered) return
+    private fun registerRingingReceivers() {
+        if (isRingingReceiversRegistered) return
+        ringingStartedElapsedMs = SystemClock.elapsedRealtime()
         runCatching {
             ContextCompat.registerReceiver(
                 this,
@@ -196,18 +265,30 @@ class CallGuardInCallService : InCallService() {
                 IntentFilter(Intent.ACTION_SCREEN_OFF),
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
-            isScreenOffReceiverRegistered = true
+            ContextCompat.registerReceiver(
+                this,
+                volumeButtonSilenceReceiver,
+                IntentFilter().apply {
+                    addAction(ACTION_VOLUME_CHANGED)
+                    addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                },
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            isRingingReceiversRegistered = true
         }.onFailure { err ->
-            Log.w(TAG, "Unable to register screen-off receiver", err)
+            Log.w(TAG, "Unable to register ringing hardware button receivers", err)
         }
     }
 
-    private fun unregisterScreenOffReceiver() {
-        if (!isScreenOffReceiverRegistered) return
+    private fun unregisterRingingReceivers() {
+        if (!isRingingReceiversRegistered) return
         runCatching {
             unregisterReceiver(powerButtonScreenOffReceiver)
         }
-        isScreenOffReceiverRegistered = false
+        runCatching {
+            unregisterReceiver(volumeButtonSilenceReceiver)
+        }
+        isRingingReceiversRegistered = false
     }
 
     /**
@@ -295,7 +376,7 @@ class CallGuardInCallService : InCallService() {
         when (state) {
             Call.STATE_RINGING -> {
                 ringingCalls.add(call)
-                registerScreenOffReceiver()
+                registerRingingReceivers()
 
                 // Check if PrefixCallScreeningService already silenced this incoming call
                 val rawNumber = call.details?.handle?.schemeSpecificPart
@@ -326,8 +407,9 @@ class CallGuardInCallService : InCallService() {
                     }
 
                     // Re-verify call is still ringing and was not silenced by screening,
-                    // carrier spam action, or hardware Volume button.
+                    // carrier spam action, Telecom onSilenceRinger, or hardware Volume button.
                     val isAlreadySilenced = screeningSilence != null ||
+                        call in silencedRingingCalls ||
                         CallSessionManager.activeCallState.value?.isRingerSilenced == true
                     if (extractCallState(call) == Call.STATE_RINGING) {
                         if (!isAlreadySilenced) {
@@ -350,7 +432,8 @@ class CallGuardInCallService : InCallService() {
 
             Call.STATE_ACTIVE -> {
                 ringingCalls.remove(call)
-                if (ringingCalls.isEmpty()) unregisterScreenOffReceiver()
+                silencedRingingCalls.remove(call)
+                if (ringingCalls.isEmpty()) unregisterRingingReceivers()
                 ringer.stop()
                 if (autoRecordAttemptedCalls.add(call)) {
                     serviceScope.launch {
@@ -378,7 +461,8 @@ class CallGuardInCallService : InCallService() {
             Call.STATE_CONNECTING,
             Call.STATE_HOLDING -> {
                 ringingCalls.remove(call)
-                if (ringingCalls.isEmpty()) unregisterScreenOffReceiver()
+                silencedRingingCalls.remove(call)
+                if (ringingCalls.isEmpty()) unregisterRingingReceivers()
                 ringer.stop()
                 syncActiveCallNotification()
             }
@@ -386,7 +470,8 @@ class CallGuardInCallService : InCallService() {
             Call.STATE_DISCONNECTING,
             Call.STATE_DISCONNECTED -> {
                 val wasUnansweredIncoming = ringingCalls.remove(call)
-                if (ringingCalls.isEmpty()) unregisterScreenOffReceiver()
+                silencedRingingCalls.remove(call)
+                if (ringingCalls.isEmpty()) unregisterRingingReceivers()
                 autoRecordAttemptedCalls.remove(call)
                 carrierSpamHandledCalls.remove(call)
                 ringer.stop()
@@ -536,5 +621,9 @@ class CallGuardInCallService : InCallService() {
 
     companion object {
         private const val TAG = "CallGuardInCallService"
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
+        private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
+        private const val VOLUME_BROADCAST_GUARD_MS = 350L
     }
 }

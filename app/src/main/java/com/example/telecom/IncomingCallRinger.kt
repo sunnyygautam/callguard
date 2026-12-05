@@ -19,32 +19,40 @@ import android.util.Log
 class IncomingCallRinger(
     private val context: Context
 ) {
+    private val lock = Any()
     private var activeRingtone: Ringtone? = null
-    private var isVibrating = false
 
     fun start(enableRingtone: Boolean, enableVibration: Boolean) {
-        stop()
+        synchronized(lock) {
+            stopLocked()
 
-        val audioManager = context.getSystemService(AudioManager::class.java)
-        val ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+            val audioManager = context.getSystemService(AudioManager::class.java)
+            val ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
 
-        if (ringerMode == AudioManager.RINGER_MODE_SILENT) {
-            return
-        }
+            if (ringerMode == AudioManager.RINGER_MODE_SILENT) {
+                return
+            }
 
-        if (enableRingtone && ringerMode == AudioManager.RINGER_MODE_NORMAL) {
-            startRingtone()
-        }
+            if (enableRingtone && ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+                startRingtone()
+            }
 
-        if (enableVibration &&
-            (ringerMode == AudioManager.RINGER_MODE_NORMAL ||
-                ringerMode == AudioManager.RINGER_MODE_VIBRATE)
-        ) {
-            startVibration()
+            if (enableVibration &&
+                (ringerMode == AudioManager.RINGER_MODE_NORMAL ||
+                    ringerMode == AudioManager.RINGER_MODE_VIBRATE)
+            ) {
+                startVibration()
+            }
         }
     }
 
     fun stop() {
+        synchronized(lock) {
+            stopLocked()
+        }
+    }
+
+    private fun stopLocked() {
         stopRingtone()
         stopVibration()
     }
@@ -64,24 +72,24 @@ class IncomingCallRinger(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 ringtone.isLooping = true
             }
-            ringtone.play()
             activeRingtone = ringtone
+            ringtone.play()
         } catch (e: Exception) {
             Log.e(TAG, "Unable to play incoming call ringtone", e)
         }
     }
 
     private fun stopRingtone() {
-        try {
-            activeRingtone?.let { ringtone ->
-                if (ringtone.isPlaying) {
-                    ringtone.stop()
-                }
+        val ringtone = activeRingtone
+        activeRingtone = null
+        if (ringtone != null) {
+            try {
+                // Always invoke stop() unconditionally; some OEM Ringtone implementations
+                // report isPlaying == false while looping or preparing.
+                ringtone.stop()
+            } catch (e: Exception) {
+                Log.e(TAG, "Unable to stop ringtone cleanly", e)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Unable to stop ringtone cleanly", e)
-        } finally {
-            activeRingtone = null
         }
     }
 
@@ -111,20 +119,16 @@ class IncomingCallRinger(
             } else {
                 vibrator.vibrate(pattern, 0)
             }
-            isVibrating = true
         } catch (e: Exception) {
             Log.e(TAG, "Unable to start incoming call vibration", e)
         }
     }
 
     private fun stopVibration() {
-        if (!isVibrating) return
         try {
             getVibrator()?.cancel()
         } catch (e: Exception) {
             Log.e(TAG, "Unable to cancel vibration cleanly", e)
-        } finally {
-            isVibrating = false
         }
     }
 
