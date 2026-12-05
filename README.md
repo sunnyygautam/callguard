@@ -2,7 +2,7 @@
 
 > **Zero Ads. 100% Offline & Privacy-First. Smart Dialer, Call Screening, Recording & On-Device Summarization.**
 
-CallGuard is a modern, offline-first Android phone and call-protection application built with Kotlin and Jetpack Compose. Operating completely on-device with **no internet permission**, no cloud accounts, and no third-party tracking, CallGuard combines a native Material You dialer, layered spam & prefix call screening, local `.m4a` call recording with on-device conversation summaries, and portable JSON backup & restore.
+CallGuard is a modern, offline-first Android phone and call-protection application created with **Google AI Studio**, built using Kotlin and Jetpack Compose. Operating completely on-device with **no internet permission**, no cloud accounts, and no third-party tracking, CallGuard combines a native Material You dialer, layered spam & prefix call screening, local `.m4a` call recording with on-device conversation summaries, and portable JSON backup & restore.
 
 ---
 
