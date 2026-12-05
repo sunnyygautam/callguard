@@ -1,0 +1,629 @@
+package com.callguard.app.telecom
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.os.Build
+import android.os.SystemClock
+import android.telecom.Call
+import android.telecom.CallAudioState
+import android.telecom.DisconnectCause
+import android.telecom.InCallService
+import android.telecom.TelecomManager
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.callguard.app.data.local.CallGuardDatabase
+import com.callguard.app.data.local.CallRecordingEntity
+import com.callguard.app.data.repository.BlockedCallLogRepository
+import com.callguard.app.data.repository.CallRecordingRepository
+import com.callguard.app.data.repository.CarrierSpamAction
+import com.callguard.app.data.repository.DeviceContactsRepository
+import com.callguard.app.data.repository.SpamBlockerPreferencesRepository
+import com.callguard.app.data.repository.SpamBlockerSettings
+import com.callguard.app.ml.SpamMlAnalysisService
+import com.callguard.app.ui.incall.InCallActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Android Telecom [InCallService] implementation giving CallGuard complete ownership of
+ * incoming and outgoing call states, ringtone, vibration, call recording, call notifications,
+ * and UI once the user grants [android.app.role.RoleManager.ROLE_DIALER].
+ */
+class CallGuardInCallService : InCallService() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val callCallbacks = mutableMapOf<Call, Call.Callback>()
+    private val ringingCalls = mutableSetOf<Call>()
+    private val silencedRingingCalls = mutableSetOf<Call>()
+    private val autoRecordAttemptedCalls = mutableSetOf<Call>()
+    private val carrierSpamHandledCalls = mutableSetOf<Call>()
+    private var isRingingReceiversRegistered = false
+    private var ringingStartedElapsedMs = 0L
+
+    /**
+     * Listens for [Intent.ACTION_SCREEN_OFF] strictly while an incoming call is ringing.
+     * Because [InCallActivity] holds FLAG_KEEP_SCREEN_ON and turns the screen on for incoming calls,
+     * a screen-off transition while ringing indicates a physical Power button press and rejects the call.
+     */
+    private val powerButtonScreenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            if (ringingCalls.isEmpty()) return
+            if (!CallSessionManager.isPowerButtonRejectEnabled) return
+
+            Log.i(TAG, "Power button pressed while ringing — rejecting incoming call")
+            ringer.stop()
+            CallSessionManager.rejectOrDisconnectCall()
+        }
+    }
+
+    /**
+     * Fallback listener for physical Volume Up/Down presses on Android devices or OEM builds
+     * where volume keys change stream volume / ringer mode directly instead of dispatching to
+     * [InCallService.onSilenceRinger] or [InCallActivity.dispatchKeyEvent] (for example, on
+     * pre-Android 10 devices or when an incoming call is shown as a heads-up notification).
+     */
+    private val volumeButtonSilenceReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (ringingCalls.isEmpty()) return
+            if (!CallSessionManager.isVolumeButtonSilenceEnabled) return
+
+            when (intent?.action) {
+                ACTION_VOLUME_CHANGED -> {
+                    val newVolume = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
+                    val prevVolume = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
+                    val elapsedSinceRing = SystemClock.elapsedRealtime() - ringingStartedElapsedMs
+                    // Ignore any immediate registration echo when volume didn't change
+                    if (elapsedSinceRing < VOLUME_BROADCAST_GUARD_MS && newVolume == prevVolume) {
+                        return
+                    }
+                    Log.i(TAG, "Volume key change detected while ringing — silencing incoming call")
+                    silenceIncomingRinger()
+                }
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                    val elapsedSinceRing = SystemClock.elapsedRealtime() - ringingStartedElapsedMs
+                    if (elapsedSinceRing < VOLUME_BROADCAST_GUARD_MS) return
+                    val mode = intent.getIntExtra(
+                        AudioManager.EXTRA_RINGER_MODE,
+                        AudioManager.RINGER_MODE_NORMAL
+                    )
+                    if (mode == AudioManager.RINGER_MODE_SILENT ||
+                        mode == AudioManager.RINGER_MODE_VIBRATE
+                    ) {
+                        Log.i(TAG, "Ringer mode changed to $mode while ringing — silencing incoming call")
+                        silenceIncomingRinger()
+                    }
+                }
+            }
+        }
+    }
+
+    private val ringer: IncomingCallRinger by lazy {
+        IncomingCallRinger(applicationContext)
+    }
+
+    private val audioRecorder: CallAudioRecorder by lazy {
+        CallAudioRecorder(applicationContext)
+    }
+
+    private val recordingRepository: CallRecordingRepository by lazy {
+        val db = CallGuardDatabase.getInstance(applicationContext)
+        CallRecordingRepository(applicationContext, db.callRecordingDao())
+    }
+
+    private val prefsRepository: SpamBlockerPreferencesRepository by lazy {
+        SpamBlockerPreferencesRepository(applicationContext)
+    }
+
+    private val blockedCallLogRepository: BlockedCallLogRepository by lazy {
+        val db = CallGuardDatabase.getInstance(applicationContext)
+        BlockedCallLogRepository(db.blockedCallLogDao())
+    }
+
+    private val deviceContactsRepository: DeviceContactsRepository by lazy {
+        DeviceContactsRepository(applicationContext)
+    }
+
+    override fun onCallAdded(call: Call) {
+        super.onCallAdded(call)
+        Log.i(TAG, "onCallAdded: handle=${call.details?.handle}")
+
+        val initialState = extractCallState(call)
+        if (initialState == Call.STATE_RINGING) {
+            ringingCalls.add(call)
+        }
+
+        val callback = object : Call.Callback() {
+            override fun onStateChanged(call: Call, state: Int) {
+                Log.i(TAG, "onStateChanged: state=$state")
+                CallSessionManager.onCallUpdated(call)
+                handleCallStateTransition(call, state)
+            }
+
+            override fun onDetailsChanged(call: Call, details: Call.Details) {
+                CallSessionManager.onCallUpdated(call)
+                syncActiveCallNotification()
+                if (extractCallState(call) == Call.STATE_RINGING) {
+                    serviceScope.launch {
+                        val settings = prefsRepository.getCurrentSettings()
+                        evaluateCarrierSpamWhileRinging(call, settings)
+                    }
+                }
+            }
+        }
+
+        callCallbacks[call] = callback
+        call.registerCallback(callback)
+        CallSessionManager.onCallAdded(this, call)
+
+        handleCallStateTransition(call, initialState)
+        launchInCallUi()
+    }
+
+    override fun onCallRemoved(call: Call) {
+        super.onCallRemoved(call)
+        Log.i(TAG, "onCallRemoved: handle=${call.details?.handle}")
+
+        callCallbacks.remove(call)?.let { callback ->
+            call.unregisterCallback(callback)
+        }
+        ringingCalls.remove(call)
+        silencedRingingCalls.remove(call)
+        if (ringingCalls.isEmpty()) {
+            unregisterRingingReceivers()
+        }
+        autoRecordAttemptedCalls.remove(call)
+        carrierSpamHandledCalls.remove(call)
+        ringer.stop()
+        stopAndPersistActiveRecording()
+
+        CallSessionManager.onCallRemoved(call)
+        CallNotificationManager.cancelCallNotification(applicationContext)
+    }
+
+    /**
+     * Invoked by Android Telecom (API 29+) whenever the system silences the ringer — most
+     * notably when the user presses Volume Up or Volume Down during an incoming call while
+     * `IN_CALL_SERVICE_RINGING=true` is declared in AndroidManifest.xml.
+     * Because `PhoneWindowManager` consumes Volume keys at the OS level during ringing calls
+     * before `InCallActivity.dispatchKeyEvent()` sees them, overriding this callback is
+     * essential to stop [IncomingCallRinger].
+     */
+    override fun onSilenceRinger() {
+        super.onSilenceRinger()
+        if (CallSessionManager.isVolumeButtonSilenceEnabled ||
+            CallSessionManager.activeCallState.value?.isRingerSilenced == true
+        ) {
+            Log.i(TAG, "onSilenceRinger() invoked by Android Telecom — stopping ringer")
+            silencedRingingCalls.addAll(ringingCalls)
+            ringer.stop()
+            CallSessionManager.onRingerSilenced()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onCallAudioStateChanged(audioState: CallAudioState) {
+        @Suppress("DEPRECATION")
+        super.onCallAudioStateChanged(audioState)
+        CallSessionManager.onAudioStateChanged(audioState)
+    }
+
+    override fun onUnbind(intent: Intent): Boolean {
+        callCallbacks.forEach { (call, callback) ->
+            call.unregisterCallback(callback)
+        }
+        callCallbacks.clear()
+        ringingCalls.clear()
+        silencedRingingCalls.clear()
+        unregisterRingingReceivers()
+        autoRecordAttemptedCalls.clear()
+        carrierSpamHandledCalls.clear()
+        ringer.stop()
+        stopAndPersistActiveRecording()
+        CallNotificationManager.cancelCallNotification(applicationContext)
+        CallSessionManager.detachService(this)
+        serviceScope.coroutineContext.cancelChildren()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        unregisterRingingReceivers()
+        serviceScope.cancel()
+        persistenceScope.cancel()
+        super.onDestroy()
+    }
+
+    /**
+     * Immediately stops CallGuard's incoming ringtone and vibration (and requests Telecom
+     * to silence any system ringer) without disconnecting the incoming call.
+     */
+    fun silenceIncomingRinger() {
+        silencedRingingCalls.addAll(ringingCalls)
+        ringer.stop()
+        CallSessionManager.onRingerSilenced()
+        runCatching {
+            getSystemService(TelecomManager::class.java)?.silenceRinger()
+        }
+    }
+
+    private fun registerRingingReceivers() {
+        if (isRingingReceiversRegistered) return
+        ringingStartedElapsedMs = SystemClock.elapsedRealtime()
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                powerButtonScreenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            ContextCompat.registerReceiver(
+                this,
+                volumeButtonSilenceReceiver,
+                IntentFilter().apply {
+                    addAction(ACTION_VOLUME_CHANGED)
+                    addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                },
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            isRingingReceiversRegistered = true
+        }.onFailure { err ->
+            Log.w(TAG, "Unable to register ringing hardware button receivers", err)
+        }
+    }
+
+    private fun unregisterRingingReceivers() {
+        if (!isRingingReceiversRegistered) return
+        runCatching {
+            unregisterReceiver(powerButtonScreenOffReceiver)
+        }
+        runCatching {
+            unregisterReceiver(volumeButtonSilenceReceiver)
+        }
+        isRingingReceiversRegistered = false
+    }
+
+    /**
+     * Toggles manual call recording during an active/outgoing call from [InCallActivity].
+     */
+    fun toggleCallRecording() {
+        val currentCall = CallSessionManager.activeCallState.value ?: return
+        if (audioRecorder.isRecording) {
+            stopAndPersistActiveRecording()
+            syncActiveCallNotification()
+        } else {
+            startRecordingForCall(
+                phoneNumber = currentCall.phoneNumber,
+                callerName = currentCall.callerDisplayName,
+                isIncoming = currentCall.isIncoming
+            )
+        }
+    }
+
+    private fun startRecordingForCall(
+        phoneNumber: String,
+        callerName: String?,
+        isIncoming: Boolean
+    ) {
+        when (
+            val result = audioRecorder.startRecording(
+                phoneNumber = phoneNumber,
+                callerName = callerName,
+                isIncoming = isIncoming
+            )
+        ) {
+            is StartRecordingResult.Started -> {
+                CallSessionManager.onRecordingStateChanged(
+                    isRecording = true,
+                    startedAtMillis = result.startedAtMillis,
+                    errorMessage = null
+                )
+                syncActiveCallNotification()
+            }
+            StartRecordingResult.MissingPermission -> {
+                CallSessionManager.onRecordingStateChanged(
+                    isRecording = false,
+                    errorMessage = "Microphone permission is required to record calls."
+                )
+            }
+            is StartRecordingResult.Failed -> {
+                CallSessionManager.onRecordingStateChanged(
+                    isRecording = false,
+                    errorMessage = result.reason
+                )
+            }
+        }
+    }
+
+    private fun stopAndPersistActiveRecording() {
+        if (!audioRecorder.isRecording) {
+            CallSessionManager.onRecordingStateChanged(isRecording = false)
+            return
+        }
+        val completed = audioRecorder.stopRecording()
+        CallSessionManager.onRecordingStateChanged(isRecording = false)
+        if (completed != null) {
+            persistenceScope.launch {
+                runCatching {
+                    recordingRepository.saveRecording(
+                        CallRecordingEntity(
+                            phoneNumber = completed.phoneNumber,
+                            callerName = completed.callerName,
+                            isIncoming = completed.isIncoming,
+                            filePath = completed.filePath,
+                            fileName = completed.fileName,
+                            durationMillis = completed.durationMillis,
+                            fileSizeBytes = completed.fileSizeBytes,
+                            recordedAt = completed.recordedAt
+                        )
+                    )
+                }.onFailure { err ->
+                    Log.e(TAG, "Failed to save call recording metadata to Room", err)
+                }
+            }
+        }
+    }
+
+    private fun handleCallStateTransition(call: Call, state: Int) {
+        when (state) {
+            Call.STATE_RINGING -> {
+                ringingCalls.add(call)
+                registerRingingReceivers()
+
+                // Check if PrefixCallScreeningService already silenced this incoming call
+                val rawNumber = call.details?.handle?.schemeSpecificPart
+                val screeningSilence = CallSessionManager.consumeScreeningSilenceState(rawNumber)
+                if (screeningSilence != null) {
+                    silenceIncomingRinger()
+                    if (!screeningSilence.carrierSpamLabel.isNullOrBlank()) {
+                        carrierSpamHandledCalls.add(call)
+                        CallSessionManager.onCarrierSpamDetected(
+                            label = screeningSilence.carrierSpamLabel,
+                            silenced = true
+                        )
+                    }
+                }
+
+                serviceScope.launch {
+                    val settings = prefsRepository.getCurrentSettings()
+                    CallSessionManager.updateHardwareButtonSettings(
+                        volumeSilenceEnabled = settings.volumeButtonSilenceEnabled,
+                        powerRejectEnabled = settings.powerButtonRejectEnabled
+                    )
+
+                    // Inspect Telecom details for carrier-reported spam (handles late CNAP
+                    // labels or devices where CallScreeningService was bypassed).
+                    val rejectedAsCarrierSpam = evaluateCarrierSpamWhileRinging(call, settings)
+                    if (rejectedAsCarrierSpam) {
+                        return@launch
+                    }
+
+                    // Re-verify call is still ringing and was not silenced by screening,
+                    // carrier spam action, Telecom onSilenceRinger, or hardware Volume button.
+                    val isAlreadySilenced = screeningSilence != null ||
+                        call in silencedRingingCalls ||
+                        CallSessionManager.activeCallState.value?.isRingerSilenced == true
+                    if (extractCallState(call) == Call.STATE_RINGING) {
+                        if (!isAlreadySilenced) {
+                            ringer.start(
+                                enableRingtone = settings.ringtoneEnabled,
+                                enableVibration = settings.vibrationEnabled
+                            )
+                        }
+                        if (settings.notificationsEnabled) {
+                            CallSessionManager.activeCallState.value?.let { callState ->
+                                CallNotificationManager.showCallNotification(
+                                    applicationContext,
+                                    callState
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Call.STATE_ACTIVE -> {
+                ringingCalls.remove(call)
+                silencedRingingCalls.remove(call)
+                if (ringingCalls.isEmpty()) unregisterRingingReceivers()
+                ringer.stop()
+                if (autoRecordAttemptedCalls.add(call)) {
+                    serviceScope.launch {
+                        val settings = prefsRepository.getCurrentSettings()
+                        if (settings.callRecordingEnabled &&
+                            settings.autoRecordCalls &&
+                            extractCallState(call) == Call.STATE_ACTIVE &&
+                            !audioRecorder.isRecording
+                        ) {
+                            val current = CallSessionManager.activeCallState.value
+                            startRecordingForCall(
+                                phoneNumber = current?.phoneNumber
+                                    ?: call.details?.handle?.schemeSpecificPart.orEmpty(),
+                                callerName = current?.callerDisplayName
+                                    ?: call.details?.callerDisplayName,
+                                isIncoming = current?.isIncoming ?: true
+                            )
+                        }
+                    }
+                }
+                syncActiveCallNotification()
+            }
+
+            Call.STATE_DIALING,
+            Call.STATE_CONNECTING,
+            Call.STATE_HOLDING -> {
+                ringingCalls.remove(call)
+                silencedRingingCalls.remove(call)
+                if (ringingCalls.isEmpty()) unregisterRingingReceivers()
+                ringer.stop()
+                syncActiveCallNotification()
+            }
+
+            Call.STATE_DISCONNECTING,
+            Call.STATE_DISCONNECTED -> {
+                val wasUnansweredIncoming = ringingCalls.remove(call)
+                silencedRingingCalls.remove(call)
+                if (ringingCalls.isEmpty()) unregisterRingingReceivers()
+                autoRecordAttemptedCalls.remove(call)
+                carrierSpamHandledCalls.remove(call)
+                ringer.stop()
+                stopAndPersistActiveRecording()
+                CallNotificationManager.cancelCallNotification(applicationContext)
+
+                val disconnectCode = call.details?.disconnectCause?.code
+                if (wasUnansweredIncoming && disconnectCode == DisconnectCause.MISSED) {
+                    val callerLabel = call.details?.callerDisplayName?.takeIf { it.isNotBlank() }
+                        ?: call.details?.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() }
+                        ?: "Unknown Caller"
+                    serviceScope.launch {
+                        val settings = prefsRepository.getCurrentSettings()
+                        if (settings.notificationsEnabled) {
+                            CallNotificationManager.showMissedCallNotification(
+                                applicationContext,
+                                callerLabel
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun syncActiveCallNotification() {
+        val currentState = CallSessionManager.activeCallState.value ?: return
+        if (currentState.state == CallLifecycleState.DISCONNECTED ||
+            currentState.state == CallLifecycleState.DISCONNECTING
+        ) {
+            CallNotificationManager.cancelCallNotification(applicationContext)
+            return
+        }
+        serviceScope.launch {
+            val settings = prefsRepository.getCurrentSettings()
+            if (settings.notificationsEnabled) {
+                CallNotificationManager.showCallNotification(applicationContext, currentState)
+            }
+        }
+    }
+
+    /**
+     * Checks [Call.Details] while ringing for carrier-reported spam CNAP/IMS flags.
+     *
+     * @return `true` if the incoming call was actively rejected/blocked (caller should NOT
+     * start the ringer); `false` if the call remains ringing (either normal or silenced).
+     */
+    private suspend fun evaluateCarrierSpamWhileRinging(
+        call: Call,
+        settings: SpamBlockerSettings
+    ): Boolean {
+        if (extractCallState(call) != Call.STATE_RINGING) return false
+        if (!settings.isSpamBlockerEnabled || !settings.blockCarrierReportedSpam) return false
+        if (call in carrierSpamHandledCalls) return false
+
+        val rawNumber = call.details?.handle?.schemeSpecificPart
+        val isCallerInContacts = if (!rawNumber.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                deviceContactsRepository.isNumberInContacts(rawNumber)
+            }
+        } else {
+            false
+        }
+
+        val report = CarrierSpamDetector.extractFromCallDetails(
+            callDetails = call.details,
+            isCallerInContacts = isCallerInContacts
+        )
+        if (!report.isCarrierSpam) return false
+        if (extractCallState(call) != Call.STATE_RINGING) return false
+
+        carrierSpamHandledCalls.add(call)
+        val shouldSilenceOnly = settings.silenceOnlyMode ||
+            settings.carrierSpamAction == CarrierSpamAction.SILENCE
+
+        if (shouldSilenceOnly) {
+            Log.i(TAG, "Silencing carrier-reported spam call (${report.reportedLabel})")
+            silenceIncomingRinger()
+            CallSessionManager.onCarrierSpamDetected(
+                label = report.reportedLabel,
+                silenced = true
+            )
+            syncActiveCallNotification()
+            return false
+        }
+
+        Log.i(TAG, "Blocking carrier-reported spam call (${report.reportedLabel})")
+        ringer.stop()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            call.reject(Call.REJECT_REASON_DECLINED)
+        } else {
+            @Suppress("DEPRECATION")
+            call.reject(false, null)
+        }
+
+        val mlAnalysis = SpamMlAnalysisService.analyzeNumber(
+            rawNumber = rawNumber,
+            activeManualPrefixes = emptyList(),
+            isHiddenOrPrivate = rawNumber.isNullOrBlank(),
+            isStirShakenFailed = false,
+            isKnownContact = false,
+            isCarrierReportedSpam = true,
+            carrierSpamLabel = report.reportedLabel
+        )
+        persistenceScope.launch {
+            runCatching {
+                val logged = blockedCallLogRepository.logBlockedCall(
+                    incomingRawNumber = rawNumber,
+                    matchedPrefix = "Carrier Spam",
+                    reasonLabel = "Carrier reported: ${report.reportedLabel}",
+                    spamProbability = mlAnalysis.probabilityPercent,
+                    mlReason = mlAnalysis.topReason
+                )
+                if (settings.notificationsEnabled) {
+                    CallNotificationManager.showBlockedSpamNotification(
+                        context = applicationContext,
+                        phoneNumber = logged.phoneNumber,
+                        matchedRuleLabel = "Carrier Spam (${report.reportedLabel} • ${mlAnalysis.probabilityPercent}% Spam)"
+                    )
+                }
+            }.onFailure { err ->
+                Log.e(TAG, "Failed to log carrier-reported spam call into Room", err)
+            }
+        }
+        return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractCallState(call: Call): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            call.details.state
+        } else {
+            call.state
+        }
+    }
+
+    private fun launchInCallUi() {
+        val intent = Intent(applicationContext, InCallActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            )
+        }
+        startActivity(intent)
+    }
+
+    companion object {
+        private const val TAG = "CallGuardInCallService"
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
+        private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
+        private const val VOLUME_BROADCAST_GUARD_MS = 350L
+    }
+}

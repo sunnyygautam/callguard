@@ -71,6 +71,8 @@ CallGuard is a modern, offline-first Android phone and call-protection applicati
 - **Local `.m4a` Call Recording:** Record incoming and outgoing calls locally (manual toggle or auto-record) with built-in async audio playback.
 - **100% On-Device Conversation Summaries:** Decodes recorded audio locally via `MediaExtractor`/`MediaCodec` for voice-activity metrics, runs offline Android 13+ `SpeechRecognizer` when available, and applies local extractive NLP to generate summaries, action items, and topic tags—never uploading audio to any server.
 
+> **Disclaimer:** Call recording laws vary by jurisdiction—please comply with all applicable local laws and obtain consent from all parties before recording any call.
+
 ### 💾 Backup, Privacy & Personalization
 - **Local JSON Backup & Restore:** Export and restore your Blocked Numbers & Prefixes, Call & Shield Settings (including carrier-spam rules and hardware call button shortcuts), Blocked Call History, and optional Contact List via a local `.json` file.
 - **Material You Dynamic Color:** Adapts automatically to your Android 12+ wallpaper color palette with full dark/light theme and edge-to-edge support.
@@ -149,7 +151,7 @@ keytool -genkeypair -v -keystore "D:\Android Studio\Projects\CallGuard\debug.key
 4. **Install and Launch (via ADB):**
    ```bash
    gradle :app:installDebug
-   adb shell am start -n com.aistudio.callguard.vxrqpk/com.example.MainActivity
+   adb shell am start -n com.callguard.app/.MainActivity
    ```
 
 ---
