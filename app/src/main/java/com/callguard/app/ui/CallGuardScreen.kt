@@ -133,12 +133,10 @@ fun CallGuardScreen(
     }
 
     // Pressing Back from secondary tabs (Keypad / Shield) returns cleanly to Home
-    // when not inside a Shield sub-screen (Blocked List / Whitelist / Call Recordings handle their own BackHandler).
+    // when not inside a Shield sub-page (each Shield sub-page handles its own BackHandler).
     BackHandler(
         enabled = uiState.selectedTab != CallGuardTab.HOME &&
-            !uiState.isBlockedListScreenOpen &&
-            !uiState.isWhitelistScreenOpen &&
-            !uiState.isCallRecordingsScreenOpen &&
+            uiState.activeShieldDestination == null &&
             uiState.selectedContactDetail == null
     ) {
         viewModel.selectTab(CallGuardTab.HOME)
@@ -704,7 +702,15 @@ fun CallGuardScreen(
                         )
                         NavigationBarItem(
                             selected = uiState.selectedTab == CallGuardTab.SHIELD,
-                            onClick = { viewModel.selectTab(CallGuardTab.SHIELD) },
+                            onClick = {
+                                if (uiState.selectedTab == CallGuardTab.SHIELD &&
+                                    uiState.activeShieldDestination != null
+                                ) {
+                                    viewModel.closeShieldDestination()
+                                } else {
+                                    viewModel.selectTab(CallGuardTab.SHIELD)
+                                }
+                            },
                             icon = {
                                 Icon(
                                     imageVector = if (uiState.selectedTab == CallGuardTab.SHIELD) {
@@ -766,7 +772,15 @@ fun CallGuardScreen(
                         )
                         NavigationRailItem(
                             selected = uiState.selectedTab == CallGuardTab.SHIELD,
-                            onClick = { viewModel.selectTab(CallGuardTab.SHIELD) },
+                            onClick = {
+                                if (uiState.selectedTab == CallGuardTab.SHIELD &&
+                                    uiState.activeShieldDestination != null
+                                ) {
+                                    viewModel.closeShieldDestination()
+                                } else {
+                                    viewModel.selectTab(CallGuardTab.SHIELD)
+                                }
+                            },
                             icon = {
                                 Icon(
                                     imageVector = if (uiState.selectedTab == CallGuardTab.SHIELD) {
@@ -785,338 +799,357 @@ fun CallGuardScreen(
 
                 when (uiState.selectedTab) {
                     CallGuardTab.SHIELD -> {
-                        if (uiState.isBlockedListScreenOpen) {
-                            BlockedListScreen(
-                                uiState = uiState,
-                                onBack = viewModel::closeBlockedListScreen,
-                                onMatchTypeSelected = viewModel::onBlockedMatchTypeSelected,
-                                onInputChanged = viewModel::onPrefixInputChanged,
-                                onLabelChanged = viewModel::onLabelInputChanged,
-                                onApplyQuickPrefix = viewModel::applyQuickPrefix,
-                                onAddClick = viewModel::addPrefix,
-                                onToggleRuleActive = viewModel::togglePrefixActive,
-                                onDeleteRule = viewModel::deletePrefix,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else if (uiState.isWhitelistScreenOpen) {
-                            WhitelistScreen(
-                                uiState = uiState,
-                                onBack = viewModel::closeWhitelistScreen,
-                                onSelectTrustMode = viewModel::setWhitelistTrustMode,
-                                onSelectEntryType = viewModel::onWhitelistEntryTypeSelected,
-                                onNameInputChanged = viewModel::onWhitelistNameInputChanged,
-                                onNumberInputChanged = viewModel::onWhitelistNumberInputChanged,
-                                onNotesInputChanged = viewModel::onWhitelistNotesInputChanged,
-                                onPickContact = viewModel::onWhitelistContactPicked,
-                                onAddClick = viewModel::addWhitelistedCaller,
-                                onToggleEntryActive = viewModel::toggleWhitelistEntryActive,
-                                onDeleteEntry = viewModel::deleteWhitelistEntry,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else if (uiState.isCallRecordingsScreenOpen) {
-                            CallRecordingsScreen(
-                                recordings = uiState.callRecordings,
-                                summarizingRecordingIds = uiState.summarizingRecordingIds,
-                                playbackState = uiState.recordingPlaybackState,
-                                onBack = viewModel::closeCallRecordingsScreen,
-                                onTogglePlayPause = viewModel::togglePlayRecording,
-                                onSeekTo = viewModel::seekRecordingPlayback,
-                                onSummarizeRecording = viewModel::summarizeCallRecording,
-                                onResummarizeFromTranscript = viewModel::resummarizeRecordingFromTranscript,
-                                onExportRecording = { recording ->
-                                    pendingExportRecording = recording
-                                    exportRecordingDocumentLauncher.launch(recording.fileName)
-                                },
-                                onDeleteRecording = viewModel::deleteCallRecording,
-                                onClearAllRecordings = viewModel::clearAllCallRecordings,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.TopCenter
-                            ) {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .widthIn(max = 600.dp)
-                                    .fillMaxSize()
-                                    .testTag("prefixes_lazy_column"),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                // Brand Header
-                                item(key = "brand_header") {
-                                    CallGuardHeader(
-                                        activeCount = uiState.activePrefixCount,
-                                        totalCount = uiState.prefixes.size
-                                    )
-                                }
+                        val onToggleDoNotDisturb: (Boolean) -> Unit = { enable ->
+                            if (enable && !uiState.hasContactsPermission) {
+                                dndContactsPermissionLauncher.launch(
+                                    Manifest.permission.READ_CONTACTS
+                                )
+                            } else {
+                                viewModel.setDoNotDisturbEnabled(enable)
+                            }
+                        }
 
-                                // 7-Day Blocked Calls Summary Dashboard at top of UI
-                                item(key = "blocked_summary_dashboard") {
-                                    BlockedCallsDashboardCard(
-                                        summary = uiState.last7DaysSummary,
-                                        activeRuleCount = uiState.activePrefixCount
-                                    )
-                                }
+                        when (uiState.activeShieldDestination) {
+                            null -> {
+                                CompactShieldHubScreen(
+                                    uiState = uiState,
+                                    onOpenDestination = viewModel::openShieldDestination,
+                                    onToggleSpamBlocker = viewModel::setSpamBlockerEnabled,
+                                    onToggleDoNotDisturb = onToggleDoNotDisturb,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
 
-                                // Protection Status Banner + Default Phone (ROLE_DIALER) & Spam (ROLE_CALL_SCREENING) CTAs
-                                item(key = "protection_banner") {
-                                    ProtectionStatusBanner(
-                                        status = uiState.screeningStatus,
-                                        onRequestDefaultDialer = {
-                                            val dialerIntent =
-                                                CallScreeningRoleHelper.createRequestDefaultDialerIntent(
-                                                    context
-                                                )
-                                            if (dialerIntent != null) {
-                                                defaultDialerRoleLauncher.launch(dialerIntent)
-                                            } else {
-                                                coroutineScope.launch {
-                                                    snackbarHostState.showSnackbar(
-                                                        context.getString(
-                                                            R.string.snackbar_dialer_role_unavailable
-                                                        )
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onRequestDefaultRole = {
-                                            val roleIntent =
-                                                CallScreeningRoleHelper.createRequestCallScreeningRoleIntent(
-                                                    context
-                                                )
-                                            if (roleIntent != null) {
-                                                callScreeningRoleLauncher.launch(roleIntent)
-                                            } else {
-                                                coroutineScope.launch {
-                                                    snackbarHostState.showSnackbar(
-                                                        context.getString(R.string.snackbar_role_unavailable)
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onRequestPhonePermissions = {
-                                            phonePermissionsLauncher.launch(
-                                                CallScreeningRoleHelper.REQUIRED_PHONE_PERMISSIONS
-                                            )
-                                        }
-                                    )
-                                }
-
-                                // Battery Optimization Exclusion Card (Background Stability for Screening & Recording)
-                                item(key = "battery_optimization_card") {
-                                    BatteryOptimizationCard(
-                                        status = uiState.batteryOptimizationStatus,
-                                        onRequestExemption = { showBatteryRationaleDialog = true },
-                                        onOpenBatterySettings = launchBatterySettingsScreen
-                                    )
-                                }
-
-                                // Do Not Disturb (Contacts Only) Mode Toggle Card
-                                item(key = "do_not_disturb_card") {
-                                    DoNotDisturbCard(
-                                        enabled = uiState.spamBlockerSettings.doNotDisturbEnabled,
-                                        hasContactsPermission = uiState.hasContactsPermission,
-                                        onToggle = { enable ->
-                                            if (enable && !uiState.hasContactsPermission) {
+                            ShieldDestination.SPAM_PROTECTION -> {
+                                ShieldSubPageScaffold(
+                                    title = stringResource(R.string.shield_subpage_spam_title),
+                                    subtitle = stringResource(R.string.shield_subpage_spam_subtitle),
+                                    onBack = viewModel::closeShieldDestination,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    item(key = "do_not_disturb_card") {
+                                        DoNotDisturbCard(
+                                            enabled = uiState.spamBlockerSettings.doNotDisturbEnabled,
+                                            hasContactsPermission = uiState.hasContactsPermission,
+                                            onToggle = onToggleDoNotDisturb,
+                                            onRequestContactsPermission = {
                                                 dndContactsPermissionLauncher.launch(
                                                     Manifest.permission.READ_CONTACTS
                                                 )
-                                            } else {
-                                                viewModel.setDoNotDisturbEnabled(enable)
                                             }
-                                        },
-                                        onRequestContactsPermission = {
-                                            dndContactsPermissionLauncher.launch(
-                                                Manifest.permission.READ_CONTACTS
+                                        )
+                                    }
+
+                                    item(key = "spam_blocker_controls") {
+                                        SpamBlockerControlsCard(
+                                            settings = uiState.spamBlockerSettings,
+                                            onToggleMaster = viewModel::setSpamBlockerEnabled,
+                                            onToggleCarrierSpam = viewModel::setBlockCarrierReportedSpam,
+                                            onSelectCarrierSpamAction = viewModel::setCarrierSpamAction,
+                                            onToggleBuiltInSeries = viewModel::setBlockBuiltInSpamSeries,
+                                            onToggleHiddenPrivate = viewModel::setBlockHiddenPrivateCalls,
+                                            onToggleSpoofedStirShaken = viewModel::setBlockSpoofedStirShakenCalls,
+                                            onToggleSilenceOnly = viewModel::setSilenceOnlyMode
+                                        )
+                                    }
+                                }
+                            }
+
+                            ShieldDestination.BLOCKED_LIST -> {
+                                BlockedListScreen(
+                                    uiState = uiState,
+                                    onBack = viewModel::closeShieldDestination,
+                                    onMatchTypeSelected = viewModel::onBlockedMatchTypeSelected,
+                                    onInputChanged = viewModel::onPrefixInputChanged,
+                                    onLabelChanged = viewModel::onLabelInputChanged,
+                                    onApplyQuickPrefix = viewModel::applyQuickPrefix,
+                                    onAddClick = viewModel::addPrefix,
+                                    onToggleRuleActive = viewModel::togglePrefixActive,
+                                    onDeleteRule = viewModel::deletePrefix,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+
+                            ShieldDestination.WHITELIST -> {
+                                WhitelistScreen(
+                                    uiState = uiState,
+                                    onBack = viewModel::closeShieldDestination,
+                                    onSelectTrustMode = viewModel::setWhitelistTrustMode,
+                                    onSelectEntryType = viewModel::onWhitelistEntryTypeSelected,
+                                    onNameInputChanged = viewModel::onWhitelistNameInputChanged,
+                                    onNumberInputChanged = viewModel::onWhitelistNumberInputChanged,
+                                    onNotesInputChanged = viewModel::onWhitelistNotesInputChanged,
+                                    onPickContact = viewModel::onWhitelistContactPicked,
+                                    onAddClick = viewModel::addWhitelistedCaller,
+                                    onToggleEntryActive = viewModel::toggleWhitelistEntryActive,
+                                    onDeleteEntry = viewModel::deleteWhitelistEntry,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+
+                            ShieldDestination.BLOCKED_HISTORY -> {
+                                ShieldSubPageScaffold(
+                                    title = stringResource(R.string.shield_subpage_history_title),
+                                    subtitle = stringResource(R.string.shield_subpage_history_subtitle),
+                                    onBack = viewModel::closeShieldDestination,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    item(key = "blocked_summary_dashboard") {
+                                        BlockedCallsDashboardCard(
+                                            summary = uiState.last7DaysSummary,
+                                            activeRuleCount = uiState.activePrefixCount
+                                        )
+                                    }
+
+                                    item(key = "blocked_history_header") {
+                                        BlockedCallHistoryHeader(
+                                            blockedCount = uiState.blockedCallCount,
+                                            onExportClick = startJsonBackupExport,
+                                            onClearAllClick = { showClearHistoryDialog = true }
+                                        )
+                                    }
+
+                                    if (uiState.blockedCallLogs.isEmpty()) {
+                                        item(key = "empty_history_state") {
+                                            EmptyBlockedHistoryCard()
+                                        }
+                                    } else {
+                                        items(
+                                            items = uiState.blockedCallLogs,
+                                            key = { "history_${it.id}" }
+                                        ) { blockedLog ->
+                                            BlockedCallLogRow(
+                                                log = blockedLog,
+                                                onDelete = { viewModel.deleteBlockedCall(blockedLog) },
+                                                onWhitelist = {
+                                                    viewModel.prefillWhitelistFromBlockedCall(blockedLog)
+                                                },
+                                                modifier = Modifier.animateItem()
                                             )
                                         }
-                                    )
+                                    }
                                 }
+                            }
 
-                                // Spam Call Blocker Master Switch & Real-Time Protection Layers
-                                item(key = "spam_blocker_controls") {
-                                    SpamBlockerControlsCard(
-                                        settings = uiState.spamBlockerSettings,
-                                        onToggleMaster = viewModel::setSpamBlockerEnabled,
-                                        onToggleCarrierSpam = viewModel::setBlockCarrierReportedSpam,
-                                        onSelectCarrierSpamAction = viewModel::setCarrierSpamAction,
-                                        onToggleBuiltInSeries = viewModel::setBlockBuiltInSpamSeries,
-                                        onToggleHiddenPrivate = viewModel::setBlockHiddenPrivateCalls,
-                                        onToggleSpoofedStirShaken = viewModel::setBlockSpoofedStirShakenCalls,
-                                        onToggleSilenceOnly = viewModel::setSilenceOnlyMode
-                                    )
-                                }
-
-                                // Call Recording Settings & Saved Recordings Library Entry Card
-                                item(key = "call_recording_controls") {
-                                    CallRecordingControlCard(
-                                        settings = uiState.spamBlockerSettings,
-                                        hasRecordAudioPermission = uiState.hasRecordAudioPermission,
-                                        recordingCount = uiState.callRecordingCount,
-                                        totalSizeBytes = uiState.callRecordingsTotalBytes,
-                                        isBatteryOptimizationUnrestricted = uiState.batteryOptimizationStatus.isUnrestricted,
-                                        onRequestBatteryOptimization = { showBatteryRationaleDialog = true },
-                                        onToggleEnabled = { enable ->
-                                            if (enable && !uiState.hasRecordAudioPermission) {
+                            ShieldDestination.CALL_RECORDING -> {
+                                ShieldSubPageScaffold(
+                                    title = stringResource(R.string.shield_subpage_recording_title),
+                                    subtitle = stringResource(R.string.shield_subpage_recording_subtitle),
+                                    onBack = viewModel::closeShieldDestination,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    item(key = "call_recording_controls") {
+                                        CallRecordingControlCard(
+                                            settings = uiState.spamBlockerSettings,
+                                            hasRecordAudioPermission = uiState.hasRecordAudioPermission,
+                                            recordingCount = uiState.callRecordingCount,
+                                            totalSizeBytes = uiState.callRecordingsTotalBytes,
+                                            isBatteryOptimizationUnrestricted = uiState.batteryOptimizationStatus.isUnrestricted,
+                                            onRequestBatteryOptimization = { showBatteryRationaleDialog = true },
+                                            onToggleEnabled = { enable ->
+                                                if (enable && !uiState.hasRecordAudioPermission) {
+                                                    pendingEnableRecordingAfterMicPrompt = true
+                                                    recordAudioPermissionLauncher.launch(
+                                                        Manifest.permission.RECORD_AUDIO
+                                                    )
+                                                } else {
+                                                    viewModel.setCallRecordingEnabled(enable)
+                                                    if (enable && BatteryOptimizationHelper.shouldShowGuidedPrompt(
+                                                            status = uiState.batteryOptimizationStatus,
+                                                            isPromptDismissed = uiState.spamBlockerSettings.batteryOptimizationPromptDismissed,
+                                                            isBackgroundFeatureActive = true
+                                                        )
+                                                    ) {
+                                                        showBatteryRationaleDialog = true
+                                                    }
+                                                }
+                                            },
+                                            onToggleAutoRecord = viewModel::setAutoRecordCalls,
+                                            onRequestMicPermission = {
                                                 pendingEnableRecordingAfterMicPrompt = true
                                                 recordAudioPermissionLauncher.launch(
                                                     Manifest.permission.RECORD_AUDIO
                                                 )
-                                            } else {
-                                                viewModel.setCallRecordingEnabled(enable)
-                                                if (enable && BatteryOptimizationHelper.shouldShowGuidedPrompt(
-                                                        status = uiState.batteryOptimizationStatus,
-                                                        isPromptDismissed = uiState.spamBlockerSettings.batteryOptimizationPromptDismissed,
-                                                        isBackgroundFeatureActive = true
-                                                    )
-                                                ) {
-                                                    showBatteryRationaleDialog = true
-                                                }
-                                            }
-                                        },
-                                        onToggleAutoRecord = viewModel::setAutoRecordCalls,
-                                        onRequestMicPermission = {
-                                            pendingEnableRecordingAfterMicPrompt = true
-                                            recordAudioPermissionLauncher.launch(
-                                                Manifest.permission.RECORD_AUDIO
-                                            )
-                                        },
-                                        onOpenRecordingsLibrary = viewModel::openCallRecordingsScreen
-                                    )
-                                }
-
-                                // Ringtone, Vibration & Notifications Controls Card
-                                item(key = "call_alerts_settings") {
-                                    CallAlertsSettingsCard(
-                                        settings = uiState.spamBlockerSettings,
-                                        hasNotificationPermission = uiState.hasNotificationPermission,
-                                        onToggleRingtone = viewModel::setRingtoneEnabled,
-                                        onToggleVibration = viewModel::setVibrationEnabled,
-                                        onToggleNotifications = viewModel::setNotificationsEnabled,
-                                        onToggleVolumeSilence = viewModel::setVolumeButtonSilenceEnabled,
-                                        onTogglePowerReject = viewModel::setPowerButtonRejectEnabled,
-                                        onRequestNotificationPermission = {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                notificationPermissionLauncher.launch(
-                                                    Manifest.permission.POST_NOTIFICATIONS
-                                                )
-                                            } else {
-                                                viewModel.updateNotificationPermissionStatus(true)
-                                                viewModel.setNotificationsEnabled(true)
-                                            }
-                                        }
-                                    )
-                                }
-
-                                // Local JSON Data Backup & Restore Card
-                                item(key = "data_backup_export") {
-                                    DataBackupExportCard(
-                                        blockedNumberCount = uiState.prefixes.size,
-                                        blockedCallCount = uiState.blockedCallCount,
-                                        contactCount = uiState.deviceContacts.size,
-                                        hasContactsPermission = uiState.hasContactsPermission,
-                                        includeBlockedNumbers = includeBlockedNumbersInBackup,
-                                        includeCallSettings = includeCallSettingsInBackup,
-                                        includeBlockedHistory = includeBlockedHistoryInBackup,
-                                        includeContacts = includeContactsInBackup,
-                                        isExporting = uiState.isExportingBackup,
-                                        isRestoring = uiState.isRestoringBackup,
-                                        lastBackupResult = uiState.lastBackupResult,
-                                        lastRestoreResult = uiState.lastRestoreResult,
-                                        onToggleIncludeBlockedNumbers = {
-                                            includeBlockedNumbersInBackup = it
-                                        },
-                                        onToggleIncludeCallSettings = {
-                                            includeCallSettingsInBackup = it
-                                        },
-                                        onToggleIncludeBlockedHistory = {
-                                            includeBlockedHistoryInBackup = it
-                                        },
-                                        onToggleIncludeContacts = {
-                                            includeContactsInBackup = it
-                                        },
-                                        onRequestContactsPermission = {
-                                            pendingExportAfterContactsPrompt = false
-                                            backupContactsPermissionLauncher.launch(
-                                                Manifest.permission.READ_CONTACTS
-                                            )
-                                        },
-                                        onExportClick = startJsonBackupExport,
-                                        onRestoreClick = {
-                                            openBackupDocumentLauncher.launch(
-                                                arrayOf("application/json", "text/plain", "*/*")
-                                            )
-                                        }
-                                    )
-                                }
-
-                                // Dedicated Blocked List Screen Entry Card (Numbers & Prefixes)
-                                item(key = "blocked_list_nav_card") {
-                                    BlockedListNavigationCard(
-                                        totalCount = uiState.prefixes.size,
-                                        activeCount = uiState.activePrefixCount,
-                                        exactNumberCount = uiState.exactBlockedNumberCount,
-                                        prefixCount = uiState.blockedPrefixSeriesCount,
-                                        onOpenBlockedList = viewModel::openBlockedListScreen
-                                    )
-                                }
-
-                                // Transactional Caller Whitelist Entry Card (Verified Contacts & Attested Business ID)
-                                item(key = "whitelist_nav_card") {
-                                    WhitelistNavigationCard(
-                                        totalCount = uiState.whitelistedCallers.size,
-                                        activeCount = uiState.activeWhitelistCount,
-                                        verifiedContactCount = uiState.whitelistedContactCount,
-                                        attestedBusinessCount = uiState.whitelistedBusinessCount,
-                                        trustMode = uiState.spamBlockerSettings.whitelistTrustMode,
-                                        onOpenWhitelist = viewModel::openWhitelistScreen
-                                    )
-                                }
-
-                                // Blocked Call History Section Header
-                                item(key = "blocked_history_header") {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    BlockedCallHistoryHeader(
-                                        blockedCount = uiState.blockedCallCount,
-                                        onExportClick = startJsonBackupExport,
-                                        onClearAllClick = { showClearHistoryDialog = true }
-                                    )
-                                }
-
-                                // Empty History State OR Logged Blocked Calls
-                                if (uiState.blockedCallLogs.isEmpty()) {
-                                    item(key = "empty_history_state") {
-                                        EmptyBlockedHistoryCard()
-                                    }
-                                } else {
-                                    items(
-                                        items = uiState.blockedCallLogs,
-                                        key = { "history_${it.id}" }
-                                    ) { blockedLog ->
-                                        BlockedCallLogRow(
-                                            log = blockedLog,
-                                            onDelete = { viewModel.deleteBlockedCall(blockedLog) },
-                                            onWhitelist = {
-                                                viewModel.prefillWhitelistFromBlockedCall(blockedLog)
                                             },
-                                            modifier = Modifier.animateItem()
+                                            onOpenRecordingsLibrary = viewModel::openCallRecordingsScreen
                                         )
                                     }
                                 }
+                            }
 
-                                // About CallCalm: Version Details & Developer Credits
-                                item(key = "about_app_card") {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    AboutAppCard()
-                                }
+                            ShieldDestination.CALL_RECORDINGS_LIBRARY -> {
+                                CallRecordingsScreen(
+                                    recordings = uiState.callRecordings,
+                                    summarizingRecordingIds = uiState.summarizingRecordingIds,
+                                    playbackState = uiState.recordingPlaybackState,
+                                    onBack = viewModel::closeCallRecordingsScreen,
+                                    onTogglePlayPause = viewModel::togglePlayRecording,
+                                    onSeekTo = viewModel::seekRecordingPlayback,
+                                    onSummarizeRecording = viewModel::summarizeCallRecording,
+                                    onResummarizeFromTranscript = viewModel::resummarizeRecordingFromTranscript,
+                                    onExportRecording = { recording ->
+                                        pendingExportRecording = recording
+                                        exportRecordingDocumentLauncher.launch(recording.fileName)
+                                    },
+                                    onDeleteRecording = viewModel::deleteCallRecording,
+                                    onClearAllRecordings = viewModel::clearAllCallRecordings,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
 
-                                item(key = "bottom_spacer") {
-                                    Spacer(modifier = Modifier.height(16.dp))
+                            ShieldDestination.CALL_ALERTS -> {
+                                ShieldSubPageScaffold(
+                                    title = stringResource(R.string.shield_subpage_alerts_title),
+                                    subtitle = stringResource(R.string.shield_subpage_alerts_subtitle),
+                                    onBack = viewModel::closeShieldDestination,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    item(key = "call_alerts_settings") {
+                                        CallAlertsSettingsCard(
+                                            settings = uiState.spamBlockerSettings,
+                                            hasNotificationPermission = uiState.hasNotificationPermission,
+                                            onToggleRingtone = viewModel::setRingtoneEnabled,
+                                            onToggleVibration = viewModel::setVibrationEnabled,
+                                            onToggleNotifications = viewModel::setNotificationsEnabled,
+                                            onToggleVolumeSilence = viewModel::setVolumeButtonSilenceEnabled,
+                                            onTogglePowerReject = viewModel::setPowerButtonRejectEnabled,
+                                            onRequestNotificationPermission = {
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                    notificationPermissionLauncher.launch(
+                                                        Manifest.permission.POST_NOTIFICATIONS
+                                                    )
+                                                } else {
+                                                    viewModel.updateNotificationPermissionStatus(true)
+                                                    viewModel.setNotificationsEnabled(true)
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
-                        }
+
+                            ShieldDestination.PERMISSIONS_SYSTEM -> {
+                                ShieldSubPageScaffold(
+                                    title = stringResource(R.string.shield_subpage_permissions_title),
+                                    subtitle = stringResource(R.string.shield_subpage_permissions_subtitle),
+                                    onBack = viewModel::closeShieldDestination,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    item(key = "protection_banner") {
+                                        ProtectionStatusBanner(
+                                            status = uiState.screeningStatus,
+                                            onRequestDefaultDialer = {
+                                                val dialerIntent =
+                                                    CallScreeningRoleHelper.createRequestDefaultDialerIntent(
+                                                        context
+                                                    )
+                                                if (dialerIntent != null) {
+                                                    defaultDialerRoleLauncher.launch(dialerIntent)
+                                                } else {
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            context.getString(
+                                                                R.string.snackbar_dialer_role_unavailable
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onRequestDefaultRole = {
+                                                val roleIntent =
+                                                    CallScreeningRoleHelper.createRequestCallScreeningRoleIntent(
+                                                        context
+                                                    )
+                                                if (roleIntent != null) {
+                                                    callScreeningRoleLauncher.launch(roleIntent)
+                                                } else {
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            context.getString(R.string.snackbar_role_unavailable)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onRequestPhonePermissions = {
+                                                phonePermissionsLauncher.launch(
+                                                    CallScreeningRoleHelper.REQUIRED_PHONE_PERMISSIONS
+                                                )
+                                            }
+                                        )
+                                    }
+
+                                    item(key = "battery_optimization_card") {
+                                        BatteryOptimizationCard(
+                                            status = uiState.batteryOptimizationStatus,
+                                            onRequestExemption = { showBatteryRationaleDialog = true },
+                                            onOpenBatterySettings = launchBatterySettingsScreen
+                                        )
+                                    }
+                                }
+                            }
+
+                            ShieldDestination.BACKUP_RESTORE -> {
+                                ShieldSubPageScaffold(
+                                    title = stringResource(R.string.shield_subpage_backup_title),
+                                    subtitle = stringResource(R.string.shield_subpage_backup_subtitle),
+                                    onBack = viewModel::closeShieldDestination,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    item(key = "data_backup_export") {
+                                        DataBackupExportCard(
+                                            blockedNumberCount = uiState.prefixes.size,
+                                            blockedCallCount = uiState.blockedCallCount,
+                                            contactCount = uiState.deviceContacts.size,
+                                            hasContactsPermission = uiState.hasContactsPermission,
+                                            includeBlockedNumbers = includeBlockedNumbersInBackup,
+                                            includeCallSettings = includeCallSettingsInBackup,
+                                            includeBlockedHistory = includeBlockedHistoryInBackup,
+                                            includeContacts = includeContactsInBackup,
+                                            isExporting = uiState.isExportingBackup,
+                                            isRestoring = uiState.isRestoringBackup,
+                                            lastBackupResult = uiState.lastBackupResult,
+                                            lastRestoreResult = uiState.lastRestoreResult,
+                                            onToggleIncludeBlockedNumbers = {
+                                                includeBlockedNumbersInBackup = it
+                                            },
+                                            onToggleIncludeCallSettings = {
+                                                includeCallSettingsInBackup = it
+                                            },
+                                            onToggleIncludeBlockedHistory = {
+                                                includeBlockedHistoryInBackup = it
+                                            },
+                                            onToggleIncludeContacts = {
+                                                includeContactsInBackup = it
+                                            },
+                                            onRequestContactsPermission = {
+                                                pendingExportAfterContactsPrompt = false
+                                                backupContactsPermissionLauncher.launch(
+                                                    Manifest.permission.READ_CONTACTS
+                                                )
+                                            },
+                                            onExportClick = startJsonBackupExport,
+                                            onRestoreClick = {
+                                                openBackupDocumentLauncher.launch(
+                                                    arrayOf("application/json", "text/plain", "*/*")
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            ShieldDestination.ABOUT -> {
+                                ShieldSubPageScaffold(
+                                    title = stringResource(R.string.shield_subpage_about_title),
+                                    subtitle = stringResource(R.string.shield_subpage_about_subtitle),
+                                    onBack = viewModel::closeShieldDestination,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    item(key = "about_app_card") {
+                                        AboutAppCard()
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1164,59 +1197,6 @@ fun CallGuardScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun CallGuardHeader(
-    activeCount: Int,
-    totalCount: Int
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_callcalm_badge),
-                contentDescription = stringResource(R.string.about_app_icon_cd),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-            )
-            Column {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = stringResource(R.string.app_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Text(
-                text = stringResource(R.string.stat_active_rules, activeCount),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-            )
         }
     }
 }

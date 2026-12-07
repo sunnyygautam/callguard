@@ -85,6 +85,7 @@ class PrefixCallScreeningService : CallScreeningService() {
             try {
                 val settings = spamPrefsRepository.getCurrentSettings()
                 if (!settings.isSpamBlockerEnabled && !settings.doNotDisturbEnabled) {
+                    CallSessionManager.clearScreeningSilenceState(rawIncomingNumber)
                     respondAllowCall(callDetails)
                     return@launch
                 }
@@ -182,12 +183,14 @@ class PrefixCallScreeningService : CallScreeningService() {
                             "Allowing incoming call (mlSpamProb=${mlAnalysis.probabilityPercent}%, " +
                                 "risk=${mlAnalysis.riskTier})"
                         )
+                        CallSessionManager.clearScreeningSilenceState(rawIncomingNumber)
                         respondAllowCall(callDetails)
                     }
                 }
             } catch (e: Exception) {
                 // Fail-open on unexpected error so legitimate calls are never dropped.
                 Log.e(TAG, "Error screening incoming call; allowing call", e)
+                CallSessionManager.clearScreeningSilenceState(rawIncomingNumber)
                 respondAllowCall(callDetails)
             }
         }
@@ -214,13 +217,17 @@ class PrefixCallScreeningService : CallScreeningService() {
      * Allows the incoming call to ring normally.
      */
     private fun respondAllowCall(callDetails: Call.Details) {
-        val response = CallResponse.Builder()
+        val responseBuilder = CallResponse.Builder()
             .setDisallowCall(false)
             .setRejectCall(false)
             .setSkipCallLog(false)
             .setSkipNotification(false)
-            .build()
-        respondToCall(callDetails, response)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            responseBuilder.setSilenceCall(false)
+        }
+
+        respondToCall(callDetails, responseBuilder.build())
     }
 
     override fun onDestroy() {

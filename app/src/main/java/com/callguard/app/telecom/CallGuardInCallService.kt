@@ -48,8 +48,10 @@ class CallGuardInCallService : InCallService() {
     private val silencedRingingCalls = mutableSetOf<Call>()
     private val autoRecordAttemptedCalls = mutableSetOf<Call>()
     private val carrierSpamHandledCalls = mutableSetOf<Call>()
-    private var isRingingReceiversRegistered = false
-    private var ringingStartedElapsedMs = 0L
+    private var isPowerReceiverRegistered = false
+    private var isVolumeReceiverRegistered = false
+    private var ringerStartedElapsedMs = 0L
+    private var ringerModeAtRingStart = AudioManager.RINGER_MODE_NORMAL
 
     /**
      * Listens for [Intent.ACTION_SCREEN_OFF] strictly while an incoming call is ringing.
@@ -73,35 +75,47 @@ class CallGuardInCallService : InCallService() {
      * where volume keys change stream volume / ringer mode directly instead of dispatching to
      * [InCallService.onSilenceRinger] or [InCallActivity.dispatchKeyEvent] (for example, on
      * pre-Android 10 devices or when an incoming call is shown as a heads-up notification).
+     *
+     * Registered strictly AFTER [IncomingCallRinger.start] begins and filtered via
+     * [VolumeSilenceBroadcastFilter] so Telecom call-setup audio routing and sticky ringer-mode
+     * broadcasts can never auto-silence a legitimate incoming call.
      */
     private val volumeButtonSilenceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (isInitialStickyBroadcast) return
             if (ringingCalls.isEmpty()) return
             if (!CallSessionManager.isVolumeButtonSilenceEnabled) return
+            if (ringerStartedElapsedMs == 0L) return
 
+            val elapsedSinceRingStart = SystemClock.elapsedRealtime() - ringerStartedElapsedMs
             when (intent?.action) {
                 ACTION_VOLUME_CHANGED -> {
+                    val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
                     val newVolume = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
                     val prevVolume = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
-                    val elapsedSinceRing = SystemClock.elapsedRealtime() - ringingStartedElapsedMs
-                    // Ignore any immediate registration echo when volume didn't change
-                    if (elapsedSinceRing < VOLUME_BROADCAST_GUARD_MS && newVolume == prevVolume) {
-                        return
+                    if (VolumeSilenceBroadcastFilter.shouldSilenceOnVolumeChanged(
+                            streamType = streamType,
+                            newVolume = newVolume,
+                            prevVolume = prevVolume,
+                            elapsedSinceRingerStartMs = elapsedSinceRingStart
+                        )
+                    ) {
+                        Log.i(TAG, "Ring volume key change detected while ringing — silencing incoming call")
+                        silenceIncomingRinger()
                     }
-                    Log.i(TAG, "Volume key change detected while ringing — silencing incoming call")
-                    silenceIncomingRinger()
                 }
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> {
-                    val elapsedSinceRing = SystemClock.elapsedRealtime() - ringingStartedElapsedMs
-                    if (elapsedSinceRing < VOLUME_BROADCAST_GUARD_MS) return
-                    val mode = intent.getIntExtra(
+                    val newMode = intent.getIntExtra(
                         AudioManager.EXTRA_RINGER_MODE,
                         AudioManager.RINGER_MODE_NORMAL
                     )
-                    if (mode == AudioManager.RINGER_MODE_SILENT ||
-                        mode == AudioManager.RINGER_MODE_VIBRATE
+                    if (VolumeSilenceBroadcastFilter.shouldSilenceOnRingerModeChanged(
+                            newMode = newMode,
+                            initialModeAtRingStart = ringerModeAtRingStart,
+                            elapsedSinceRingerStartMs = elapsedSinceRingStart
+                        )
                     ) {
-                        Log.i(TAG, "Ringer mode changed to $mode while ringing — silencing incoming call")
+                        Log.i(TAG, "Ringer mode changed to $newMode while ringing — silencing incoming call")
                         silenceIncomingRinger()
                     }
                 }
@@ -207,11 +221,13 @@ class CallGuardInCallService : InCallService() {
      */
     override fun onSilenceRinger() {
         super.onSilenceRinger()
+        if (ringingCalls.isEmpty()) return
         if (CallSessionManager.isVolumeButtonSilenceEnabled ||
             CallSessionManager.activeCallState.value?.isRingerSilenced == true
         ) {
             Log.i(TAG, "onSilenceRinger() invoked by Android Telecom — stopping ringer")
             silencedRingingCalls.addAll(ringingCalls)
+            ringerStartedElapsedMs = 0L
             ringer.stop()
             CallSessionManager.onRingerSilenced()
         }
@@ -255,6 +271,8 @@ class CallGuardInCallService : InCallService() {
      */
     fun silenceIncomingRinger() {
         silencedRingingCalls.addAll(ringingCalls)
+        ringerStartedElapsedMs = 0L
+        unregisterVolumeSilenceReceiver()
         ringer.stop()
         CallSessionManager.onRingerSilenced()
         runCatching {
@@ -262,9 +280,8 @@ class CallGuardInCallService : InCallService() {
         }
     }
 
-    private fun registerRingingReceivers() {
-        if (isRingingReceiversRegistered) return
-        ringingStartedElapsedMs = SystemClock.elapsedRealtime()
+    private fun registerPowerButtonReceiver() {
+        if (isPowerReceiverRegistered) return
         runCatching {
             ContextCompat.registerReceiver(
                 this,
@@ -272,6 +289,18 @@ class CallGuardInCallService : InCallService() {
                 IntentFilter(Intent.ACTION_SCREEN_OFF),
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
+            isPowerReceiverRegistered = true
+        }.onFailure { err ->
+            Log.w(TAG, "Unable to register power button screen-off receiver", err)
+        }
+    }
+
+    private fun registerVolumeSilenceReceiver() {
+        ringerStartedElapsedMs = SystemClock.elapsedRealtime()
+        ringerModeAtRingStart = getSystemService(AudioManager::class.java)?.ringerMode
+            ?: AudioManager.RINGER_MODE_NORMAL
+        if (isVolumeReceiverRegistered) return
+        runCatching {
             ContextCompat.registerReceiver(
                 this,
                 volumeButtonSilenceReceiver,
@@ -281,21 +310,28 @@ class CallGuardInCallService : InCallService() {
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
-            isRingingReceiversRegistered = true
+            isVolumeReceiverRegistered = true
         }.onFailure { err ->
-            Log.w(TAG, "Unable to register ringing hardware button receivers", err)
+            Log.w(TAG, "Unable to register volume button silence receiver", err)
         }
     }
 
-    private fun unregisterRingingReceivers() {
-        if (!isRingingReceiversRegistered) return
-        runCatching {
-            unregisterReceiver(powerButtonScreenOffReceiver)
-        }
+    private fun unregisterVolumeSilenceReceiver() {
+        ringerStartedElapsedMs = 0L
+        if (!isVolumeReceiverRegistered) return
         runCatching {
             unregisterReceiver(volumeButtonSilenceReceiver)
         }
-        isRingingReceiversRegistered = false
+        isVolumeReceiverRegistered = false
+    }
+
+    private fun unregisterRingingReceivers() {
+        unregisterVolumeSilenceReceiver()
+        if (!isPowerReceiverRegistered) return
+        runCatching {
+            unregisterReceiver(powerButtonScreenOffReceiver)
+        }
+        isPowerReceiverRegistered = false
     }
 
     /**
@@ -383,7 +419,7 @@ class CallGuardInCallService : InCallService() {
         when (state) {
             Call.STATE_RINGING -> {
                 ringingCalls.add(call)
-                registerRingingReceivers()
+                registerPowerButtonReceiver()
 
                 // Check if PrefixCallScreeningService already silenced this incoming call
                 val rawNumber = call.details?.handle?.schemeSpecificPart
@@ -424,6 +460,7 @@ class CallGuardInCallService : InCallService() {
                                 enableRingtone = settings.ringtoneEnabled,
                                 enableVibration = settings.vibrationEnabled
                             )
+                            registerVolumeSilenceReceiver()
                         }
                         if (settings.notificationsEnabled) {
                             CallSessionManager.activeCallState.value?.let { callState ->
@@ -666,8 +703,43 @@ class CallGuardInCallService : InCallService() {
     companion object {
         private const val TAG = "CallGuardInCallService"
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
         private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
         private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
-        private const val VOLUME_BROADCAST_GUARD_MS = 350L
+    }
+}
+
+/**
+ * Pure JVM-testable filter deciding whether an Android audio/ringer broadcast represents an
+ * intentional user Volume key press while ringing rather than a spurious call-setup or sticky
+ * broadcast.
+ */
+internal object VolumeSilenceBroadcastFilter {
+
+    const val VOLUME_BROADCAST_GUARD_MS = 500L
+
+    fun shouldSilenceOnVolumeChanged(
+        streamType: Int,
+        newVolume: Int,
+        prevVolume: Int,
+        elapsedSinceRingerStartMs: Long
+    ): Boolean {
+        if (elapsedSinceRingerStartMs < VOLUME_BROADCAST_GUARD_MS) return false
+        val isRingerStream = streamType == AudioManager.STREAM_RING ||
+            streamType == AudioManager.STREAM_NOTIFICATION
+        if (!isRingerStream) return false
+        if (newVolume < 0 || prevVolume < 0) return false
+        return newVolume != prevVolume
+    }
+
+    fun shouldSilenceOnRingerModeChanged(
+        newMode: Int,
+        initialModeAtRingStart: Int,
+        elapsedSinceRingerStartMs: Long
+    ): Boolean {
+        if (elapsedSinceRingerStartMs < VOLUME_BROADCAST_GUARD_MS) return false
+        if (newMode == initialModeAtRingStart) return false
+        return newMode == AudioManager.RINGER_MODE_SILENT ||
+            newMode == AudioManager.RINGER_MODE_VIBRATE
     }
 }

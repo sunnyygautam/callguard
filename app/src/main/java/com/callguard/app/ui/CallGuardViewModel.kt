@@ -74,6 +74,22 @@ enum class CallGuardTab {
 }
 
 /**
+ * Compact Shield tab drill-down destinations so the main Shield Hub remains clean and uncluttered.
+ */
+enum class ShieldDestination {
+    SPAM_PROTECTION,
+    BLOCKED_LIST,
+    WHITELIST,
+    BLOCKED_HISTORY,
+    CALL_RECORDING,
+    CALL_RECORDINGS_LIBRARY,
+    CALL_ALERTS,
+    PERMISSIONS_SYSTEM,
+    BACKUP_RESTORE,
+    ABOUT
+}
+
+/**
  * Filter options for the device Call History list.
  */
 enum class CallHistoryFilter {
@@ -89,9 +105,7 @@ enum class CallHistoryFilter {
  */
 data class CallGuardUiState(
     val selectedTab: CallGuardTab = CallGuardTab.HOME,
-    val isBlockedListScreenOpen: Boolean = false,
-    val isWhitelistScreenOpen: Boolean = false,
-    val isCallRecordingsScreenOpen: Boolean = false,
+    val activeShieldDestination: ShieldDestination? = null,
     val selectedContactDetail: ContactDetailUiState? = null,
     val selectedBlockedMatchType: String = BlockedMatchType.EXACT_NUMBER,
     val prefixInput: String = "",
@@ -246,9 +260,7 @@ class CallGuardViewModel(
 
     private data class PhoneUiState(
         val selectedTab: CallGuardTab = CallGuardTab.HOME,
-        val isBlockedListScreenOpen: Boolean = false,
-        val isWhitelistScreenOpen: Boolean = false,
-        val isCallRecordingsScreenOpen: Boolean = false,
+        val activeShieldDestination: ShieldDestination? = null,
         val selectedContactDetail: SelectedContactDetailRaw? = null,
         val hasRecordAudioPermission: Boolean = false,
         val batteryOptimizationStatus: BatteryOptimizationStatus = BatteryOptimizationStatus(),
@@ -515,9 +527,7 @@ class CallGuardViewModel(
 
         CallGuardUiState(
             selectedTab = phone.selectedTab,
-            isBlockedListScreenOpen = phone.isBlockedListScreenOpen,
-            isWhitelistScreenOpen = phone.isWhitelistScreenOpen,
-            isCallRecordingsScreenOpen = phone.isCallRecordingsScreenOpen,
+            activeShieldDestination = phone.activeShieldDestination,
             selectedContactDetail = selectedDetailUi,
             selectedBlockedMatchType = core.form.selectedMatchType,
             prefixInput = core.form.prefixInput,
@@ -611,9 +621,7 @@ class CallGuardViewModel(
         phoneUiState.update {
             it.copy(
                 selectedTab = tab,
-                isBlockedListScreenOpen = if (tab != CallGuardTab.SHIELD) false else it.isBlockedListScreenOpen,
-                isWhitelistScreenOpen = if (tab != CallGuardTab.SHIELD) false else it.isWhitelistScreenOpen,
-                isCallRecordingsScreenOpen = if (tab != CallGuardTab.SHIELD) false else it.isCallRecordingsScreenOpen,
+                activeShieldDestination = if (tab != CallGuardTab.SHIELD) null else it.activeShieldDestination,
                 selectedContactDetail = if (tab != CallGuardTab.HOME) null else it.selectedContactDetail
             )
         }
@@ -721,53 +729,54 @@ class CallGuardViewModel(
         }
     }
 
-    fun openBlockedListScreen() {
-        recordingPlayer.stop()
+    fun openShieldDestination(destination: ShieldDestination) {
+        if (destination != ShieldDestination.CALL_RECORDINGS_LIBRARY) {
+            recordingPlayer.stop()
+        }
         phoneUiState.update {
             it.copy(
                 selectedTab = CallGuardTab.SHIELD,
-                isBlockedListScreenOpen = true,
-                isWhitelistScreenOpen = false,
-                isCallRecordingsScreenOpen = false
+                activeShieldDestination = destination
             )
         }
+        if (destination == ShieldDestination.WHITELIST || destination == ShieldDestination.BACKUP_RESTORE) {
+            refreshDeviceContacts()
+        }
+    }
+
+    fun closeShieldDestination() {
+        val current = phoneUiState.value.activeShieldDestination
+        if (current == ShieldDestination.CALL_RECORDINGS_LIBRARY) {
+            recordingPlayer.stop()
+            phoneUiState.update { it.copy(activeShieldDestination = ShieldDestination.CALL_RECORDING) }
+        } else {
+            recordingPlayer.stop()
+            phoneUiState.update { it.copy(activeShieldDestination = null) }
+        }
+    }
+
+    fun openBlockedListScreen() {
+        openShieldDestination(ShieldDestination.BLOCKED_LIST)
     }
 
     fun closeBlockedListScreen() {
-        phoneUiState.update { it.copy(isBlockedListScreenOpen = false) }
+        closeShieldDestination()
     }
 
     fun openWhitelistScreen() {
-        recordingPlayer.stop()
-        phoneUiState.update {
-            it.copy(
-                selectedTab = CallGuardTab.SHIELD,
-                isBlockedListScreenOpen = false,
-                isWhitelistScreenOpen = true,
-                isCallRecordingsScreenOpen = false
-            )
-        }
-        refreshDeviceContacts()
+        openShieldDestination(ShieldDestination.WHITELIST)
     }
 
     fun closeWhitelistScreen() {
-        phoneUiState.update { it.copy(isWhitelistScreenOpen = false) }
+        closeShieldDestination()
     }
 
     fun openCallRecordingsScreen() {
-        phoneUiState.update {
-            it.copy(
-                selectedTab = CallGuardTab.SHIELD,
-                isBlockedListScreenOpen = false,
-                isWhitelistScreenOpen = false,
-                isCallRecordingsScreenOpen = true
-            )
-        }
+        openShieldDestination(ShieldDestination.CALL_RECORDINGS_LIBRARY)
     }
 
     fun closeCallRecordingsScreen() {
-        recordingPlayer.stop()
-        phoneUiState.update { it.copy(isCallRecordingsScreenOpen = false) }
+        closeShieldDestination()
     }
 
     fun setWhitelistTrustMode(mode: WhitelistTrustMode) {
@@ -921,7 +930,7 @@ class CallGuardViewModel(
         phoneUiState.update {
             it.copy(
                 selectedTab = CallGuardTab.SHIELD,
-                isBlockedListScreenOpen = true
+                activeShieldDestination = ShieldDestination.BLOCKED_LIST
             )
         }
         viewModelScope.launch {

@@ -137,6 +137,25 @@ object CallSessionManager {
         }
     }
 
+    /**
+     * Clears any pending screening silence record for [rawNumber] (or any expired/empty record)
+     * when [PrefixCallScreeningService] explicitly allows an incoming call, preventing a
+     * previously silenced call from leaking into a subsequent allowed call.
+     */
+    fun clearScreeningSilenceState(rawNumber: String?) {
+        val incomingDigits = rawNumber.orEmpty().filter { it.isDigit() }
+        val now = System.currentTimeMillis()
+        synchronized(screeningSilenceLock) {
+            val record = pendingScreeningSilence ?: return
+            if (now - record.timestampMs > SCREENING_SILENCE_TTL_MS ||
+                record.normalizedDigits == incomingDigits ||
+                (record.normalizedDigits.isEmpty() && incomingDigits.isEmpty())
+            ) {
+                pendingScreeningSilence = null
+            }
+        }
+    }
+
     fun attachService(service: CallGuardInCallService) {
         serviceRef = WeakReference(service)
     }

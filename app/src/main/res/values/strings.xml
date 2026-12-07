@@ -555,4 +555,55 @@
     <string name="snackbar_whitelist_prefilled">Ready to whitelist %1$s</string>
     <string name="snackbar_whitelist_mode_verified">Whitelist set to Verified Contacts Only</string>
     <string name="snackbar_whitelist_mode_attested">Whitelist now allows Network-Attested Business IDs</string>
+
+    <!-- Compact Shield Hub & Sub-Pages -->
+    <string name="shield_hub_stat_blocked_7d">Blocked (7d)</string>
+    <string name="shield_hub_stat_rules">Block Rules</string>
+    <string name="shield_hub_stat_trusted">Trusted</string>
+    <string name="shield_hub_status_protected">Protected</string>
+    <string name="shield_hub_status_setup">Setup Needed</string>
+    <string name="shield_hub_setup_banner_title">Finish protection setup</string>
+    <string name="shield_hub_setup_banner_subtitle">Set default dialer, call screening role, or battery exclusion</string>
+    <string name="shield_hub_section_protection">Protection &amp; Rules</string>
+    <string name="shield_hub_section_tools">Call Tools &amp; System</string>
+
+    <string name="shield_tile_spam_title">Spam Protection</string>
+    <string name="shield_tile_spam_active">Active • Carrier &amp; series</string>
+    <string name="shield_tile_spam_paused">Paused • Tap to configure</string>
+    <string name="shield_tile_blocked_title">Blocked List</string>
+    <string name="shield_tile_blocked_sub">%1$d active • %2$d total</string>
+    <string name="shield_tile_whitelist_title">Trusted Callers</string>
+    <string name="shield_tile_whitelist_sub">%1$d active • %2$s</string>
+    <string name="shield_tile_whitelist_mode_contacts">Contacts</string>
+    <string name="shield_tile_whitelist_mode_attested">Contacts + ID</string>
+    <string name="shield_tile_history_title">Blocked History</string>
+    <string name="shield_tile_history_sub">%1$d logs • 7-day chart</string>
+
+    <string name="shield_row_recording_title">Call Recording</string>
+    <string name="shield_row_recording_sub">%1$s • %2$d saved</string>
+    <string name="shield_row_alerts_title">Ringtone, Alerts &amp; Buttons</string>
+    <string name="shield_row_alerts_sub">Ringtone, vibration, volume &amp; power keys</string>
+    <string name="shield_row_permissions_title">Permissions &amp; System Health</string>
+    <string name="shield_row_permissions_ready">All roles &amp; battery ready</string>
+    <string name="shield_row_permissions_action">Action needed for full screening</string>
+    <string name="shield_row_backup_title">Backup &amp; Restore</string>
+    <string name="shield_row_backup_sub">Export or restore rules &amp; settings as JSON</string>
+    <string name="shield_row_about_title">About CallCalm</string>
+    <string name="shield_row_about_sub">v%1$s • %2$s</string>
+
+    <string name="shield_subpage_back_cd">Back to Shield</string>
+    <string name="shield_subpage_spam_title">Spam Protection</string>
+    <string name="shield_subpage_spam_subtitle">Do Not Disturb &amp; real-time spam layers</string>
+    <string name="shield_subpage_history_title">Blocked History</string>
+    <string name="shield_subpage_history_subtitle">7-day insights &amp; intercepted calls</string>
+    <string name="shield_subpage_recording_title">Call Recording</string>
+    <string name="shield_subpage_recording_subtitle">Local audio recording &amp; saved library</string>
+    <string name="shield_subpage_alerts_title">Ringtone, Alerts &amp; Buttons</string>
+    <string name="shield_subpage_alerts_subtitle">Incoming call audio, notifications &amp; keys</string>
+    <string name="shield_subpage_permissions_title">Permissions &amp; System</string>
+    <string name="shield_subpage_permissions_subtitle">Default phone, screening role &amp; battery</string>
+    <string name="shield_subpage_backup_title">Backup &amp; Restore</string>
+    <string name="shield_subpage_backup_subtitle">Local JSON export &amp; restore</string>
+    <string name="shield_subpage_about_title">About CallCalm</string>
+    <string name="shield_subpage_about_subtitle">Version details &amp; developer info</string>
 </resources>
