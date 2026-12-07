@@ -11,6 +11,7 @@ import com.callguard.app.data.repository.BlockedCallLogRepository
 import com.callguard.app.data.repository.DeviceContactsRepository
 import com.callguard.app.data.repository.PrefixRepository
 import com.callguard.app.data.repository.SpamBlockerPreferencesRepository
+import com.callguard.app.data.repository.WhitelistRepository
 import com.callguard.app.ml.SpamMlAnalysisService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +56,10 @@ class PrefixCallScreeningService : CallScreeningService() {
         DeviceContactsRepository(applicationContext)
     }
 
+    private val whitelistRepository: WhitelistRepository by lazy {
+        WhitelistRepository(database.whitelistedCallerDao())
+    }
+
     override fun onScreenCall(callDetails: Call.Details) {
         // 1. On Android 10+ (API 29+), screen incoming calls only (ignore outgoing calls).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
@@ -85,11 +90,14 @@ class PrefixCallScreeningService : CallScreeningService() {
                 }
 
                 val activePrefixes = prefixRepository.getActivePrefixes()
-                val isCallerInContacts = if (!isHiddenOrPrivate && !rawIncomingNumber.isNullOrBlank()) {
-                    deviceContactsRepository.isNumberInContacts(rawIncomingNumber)
+                val activeWhitelistEntries = whitelistRepository.getActiveEntries()
+                val matchedContactName = if (!isHiddenOrPrivate && !rawIncomingNumber.isNullOrBlank()) {
+                    deviceContactsRepository.lookupContactDisplayName(rawIncomingNumber)
                 } else {
-                    false
+                    null
                 }
+                val isCallerInContacts = matchedContactName != null
+                val attestedBusiness = WhitelistMatcher.extractAttestedBusinessIdentity(callDetails)
 
                 val carrierSpamReport = CarrierSpamDetector.extractFromCallDetails(
                     callDetails = callDetails,
@@ -118,7 +126,11 @@ class PrefixCallScreeningService : CallScreeningService() {
                     settings = settings,
                     isCallerInContacts = isCallerInContacts,
                     isCarrierReportedSpam = carrierSpamReport.isCarrierSpam,
-                    carrierSpamLabel = detectedCarrierLabel
+                    carrierSpamLabel = detectedCarrierLabel,
+                    activeWhitelistEntries = activeWhitelistEntries,
+                    matchedContactName = matchedContactName,
+                    attestedBusinessName = attestedBusiness.businessName,
+                    isBusinessIdentityNetworkAttested = attestedBusiness.isNetworkAttested
                 )
 
                 when (decision) {

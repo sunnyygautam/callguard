@@ -1,6 +1,7 @@
 package com.callguard.app.telecom
 
 import com.callguard.app.data.local.BlockedPrefixEntity
+import com.callguard.app.data.local.WhitelistedCallerEntity
 import com.callguard.app.data.repository.CarrierSpamAction
 import com.callguard.app.data.repository.SpamBlockerSettings
 
@@ -95,8 +96,30 @@ object SpamBlockerEngine {
         settings: SpamBlockerSettings,
         isCallerInContacts: Boolean = false,
         isCarrierReportedSpam: Boolean = false,
-        carrierSpamLabel: String? = null
+        carrierSpamLabel: String? = null,
+        activeWhitelistEntries: List<WhitelistedCallerEntity> = emptyList(),
+        matchedContactName: String? = null,
+        attestedBusinessName: String? = null,
+        isBusinessIdentityNetworkAttested: Boolean = false
     ): SpamScreeningDecision {
+        // -1. Transactional Caller Whitelist check (Verified Contact, or Network-Attested
+        //     Business Identity when enabled and carrier-attested). Survives CLI/campaign rotations
+        //     while still rejecting hidden/private or STIR/SHAKEN-failed spoofed calls.
+        val whitelistedMatch = WhitelistMatcher.findMatchingWhitelistEntry(
+            rawIncomingNumber = rawIncomingNumber,
+            isHiddenOrPrivateCaller = isHiddenOrPrivateCaller,
+            isStirShakenVerificationFailed = isStirShakenVerificationFailed,
+            activeWhitelistEntries = activeWhitelistEntries,
+            trustMode = settings.whitelistTrustMode,
+            isCallerInContacts = isCallerInContacts,
+            matchedContactName = matchedContactName,
+            attestedBusinessName = attestedBusinessName,
+            isBusinessIdentityNetworkAttested = isBusinessIdentityNetworkAttested
+        )
+        if (whitelistedMatch != null) {
+            return SpamScreeningDecision.Allow
+        }
+
         // 0. Do Not Disturb (Contacts Only) mode: automatically reject all calls not in Contacts
         if (settings.doNotDisturbEnabled) {
             val isVerifiedContact = isCallerInContacts &&

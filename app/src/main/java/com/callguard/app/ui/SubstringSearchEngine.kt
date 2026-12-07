@@ -124,6 +124,21 @@ object SubstringSearchEngine {
             )
         }
 
+        // Trunk-zero fallback: dialing "098765" matches stored "+91 98765-43210"
+        val withoutTrunkZero = digitsOnly.trimStart('0')
+        if (withoutTrunkZero.length >= 3 && withoutTrunkZero.length < digitsOnly.length) {
+            val trunkPattern = withoutTrunkZero.toCharArray().joinToString(separator = "[^0-9]*") { ch ->
+                Regex.escape(ch.toString())
+            }
+            val trunkMatch = Regex(trunkPattern).find(formattedPhone)
+            if (trunkMatch != null) {
+                return SubstringMatch(
+                    ranges = listOf(trunkMatch.range),
+                    rank = computePositionRank(formattedPhone, trunkMatch.range.first, isExactDirect = false) + 6
+                )
+            }
+        }
+
         return SubstringMatch(emptyList(), Int.MAX_VALUE)
     }
 

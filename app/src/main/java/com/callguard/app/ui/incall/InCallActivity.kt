@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +65,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -357,6 +360,55 @@ private fun InCallScreen(
                     color = ShieldActiveEmerald,
                     modifier = Modifier.testTag("incall_status_text")
                 )
+
+                // SIM 1 / SIM 2 Slot Pill Indicator (Receiving on SIM 1 / Via SIM 2)
+                val simInfo = callState.simSlotInfo
+                AnimatedVisibility(visible = simInfo != null) {
+                    if (simInfo != null) {
+                        val isSim1 = simInfo.slotNumber == 1
+                        val simAccent = if (isSim1) {
+                            Color(0xFF38BDF8)
+                        } else {
+                            Color(0xFFC084FC)
+                        }
+                        val simLabel = if (callState.state == CallLifecycleState.RINGING) {
+                            stringResource(R.string.incall_sim_receiving, simInfo.fullLabel)
+                        } else {
+                            stringResource(R.string.incall_sim_active, simInfo.fullLabel)
+                        }
+                        val simAccessibility = stringResource(R.string.cd_sim_slot, simInfo.slotNumber)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = simAccent.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, simAccent.copy(alpha = 0.58f)),
+                            modifier = Modifier
+                                .testTag("incall_sim_slot_badge")
+                                .semantics { contentDescription = simAccessibility }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SimCard,
+                                    contentDescription = null,
+                                    tint = simAccent,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = simLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Carrier-Reported Spam Alert Pill Indicator (shown when carrier spam is silenced)
                 val carrierSpamLabel = callState.carrierSpamLabel

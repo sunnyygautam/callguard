@@ -1,13 +1,14 @@
 <resources>
-    <string name="app_name">CallGuard</string>
-    <string name="app_subtitle">Series &amp; Prefix Call Blocker</string>
+    <string name="app_name">CallCalm</string>
+    <string name="play_store_title">CallCalm: Guard &amp; Block Calls</string>
+    <string name="app_subtitle">Guard &amp; Block Calls</string>
 
     <!-- Protection Status Banner -->
     <string name="status_shield_banner_cd">Call protection radar banner</string>
     <string name="status_active_title">Call Screening Active</string>
     <string name="status_active_subtitle">Automatically rejecting calls matching your enabled prefixes.</string>
     <string name="status_inactive_title">Set as Default Spam Blocker</string>
-    <string name="status_inactive_subtitle">Grant Android Call Screening role so CallGuard can intercept and block matching series.</string>
+    <string name="status_inactive_subtitle">Grant Android Call Screening role so CallCalm can intercept and block matching series.</string>
     <string name="status_unsupported_title">Android 10+ Role Unavailable</string>
     <string name="status_unsupported_subtitle">ROLE_CALL_SCREENING requires Android 10 (API 29) or higher.</string>
     <string name="btn_set_default_screener">Set as Default Caller ID &amp; Spam App</string>
@@ -102,7 +103,7 @@
     <string name="call_type_rejected">Blocked / Rejected</string>
     <string name="call_unknown_number">Unknown Number</string>
     <string name="call_history_permission_title">Allow Call Log Access</string>
-    <string name="call_history_permission_body">Grant READ_CALL_LOG permission to view your recent incoming, outgoing, and missed calls directly in CallGuard.</string>
+    <string name="call_history_permission_body">Grant READ_CALL_LOG permission to view your recent incoming, outgoing, and missed calls directly in CallCalm.</string>
     <string name="call_history_grant_permission">Grant Call Log Permission</string>
     <string name="call_history_empty_title">No Recent Calls Found</string>
     <string name="call_history_empty_body">Calls placed or received on this device will appear here once logged by Android.</string>
@@ -135,10 +136,10 @@
 
     <!-- Default Dialer (ROLE_DIALER) & Full-Screen Call UI -->
     <string name="status_full_control_title">Full Call &amp; Spam Protection Active</string>
-    <string name="status_full_control_subtitle">CallGuard is your default Phone and Caller ID &amp; Spam app, owning both screening and call screens.</string>
+    <string name="status_full_control_subtitle">CallCalm is your default Phone and Caller ID &amp; Spam app, owning both screening and call screens.</string>
     <string name="btn_set_default_dialer">Set as Default Phone / Dialer App</string>
     <string name="btn_default_dialer_active">Default Phone / Dialer App Enabled</string>
-    <string name="snackbar_dialer_role_granted">CallGuard is now your default Phone &amp; Dialer app</string>
+    <string name="snackbar_dialer_role_granted">CallCalm is now your default Phone &amp; Dialer app</string>
     <string name="snackbar_dialer_role_denied">Default Phone / Dialer role was not granted</string>
     <string name="snackbar_dialer_role_unavailable">Default Dialer role prompt is not available on this device</string>
     <string name="incall_state_ringing">Incoming Call</string>
@@ -155,7 +156,12 @@
     <string name="incall_action_speaker">Speaker</string>
     <string name="incall_action_hold">Hold</string>
     <string name="incall_action_keypad">Keypad</string>
-    <string name="incall_protected_badge">CallGuard In-Call Shield</string>
+    <string name="incall_protected_badge">CallCalm In-Call Shield</string>
+    <string name="sim_slot_short">SIM %1$d</string>
+    <string name="sim_slot_full">SIM %1$d • %2$s</string>
+    <string name="incall_sim_receiving">Receiving on %1$s</string>
+    <string name="incall_sim_active">Via %1$s</string>
+    <string name="cd_sim_slot">SIM slot %1$d</string>
 
     <!-- Ringtone, Vibration & Notifications Settings -->
     <string name="alerts_card_title">Ringtone, Vibration &amp; Notifications</string>
@@ -174,7 +180,7 @@
     <string name="notif_channel_calls_name">Incoming &amp; Active Calls</string>
     <string name="notif_channel_calls_desc">High-priority incoming and ongoing call alerts</string>
     <string name="notif_channel_spam_name">Blocked Spam Alerts</string>
-    <string name="notif_channel_spam_desc">Notifications when CallGuard blocks a spam call</string>
+    <string name="notif_channel_spam_desc">Notifications when CallCalm blocks a spam call</string>
     <string name="notif_channel_missed_name">Missed Calls</string>
     <string name="notif_channel_missed_desc">Alerts for unanswered incoming calls</string>
     <string name="notif_blocked_spam_title">Spam Call Blocked</string>
@@ -195,7 +201,7 @@
     <string name="contacts_count_badge">%1$d contacts</string>
     <string name="contacts_search_placeholder">Search contacts by name or number…</string>
     <string name="contacts_permission_title">Allow Contacts Access</string>
-    <string name="contacts_permission_body">Grant READ_CONTACTS permission to search your contacts and see smart call suggestions in CallGuard.</string>
+    <string name="contacts_permission_body">Grant READ_CONTACTS permission to search your contacts and see smart call suggestions in CallCalm.</string>
     <string name="contacts_grant_permission">Grant Contacts Permission</string>
     <string name="contacts_empty_title">No Contacts Found</string>
     <string name="contacts_empty_body">Contacts saved on this device will appear here for quick calling and spam blocking.</string>
@@ -209,11 +215,15 @@
     <string name="keypad_header_title">Keypad</string>
     <string name="keypad_header_subtitle">Smart suggestions and quick dialer</string>
     <string name="keypad_suggested_header">Suggested</string>
+    <string name="keypad_suggested_dial_header">Matching Contacts</string>
     <string name="keypad_suggested_matches_badge">%1$d matches</string>
     <string name="keypad_suggested_recent_badge">Recent</string>
     <string name="keypad_suggested_contact_badge">Contact</string>
-    <string name="keypad_suggested_empty_idle">Start dialing or grant Contacts / Call Log access to see suggested callers here.</string>
-    <string name="keypad_suggested_empty_query">No contact or recent call matches \"%1$s\".</string>
+    <string name="keypad_suggested_searching">Searching stored contacts…</string>
+    <string name="keypad_suggested_permission_prompt">Allow Contacts access to display matching stored contacts while dialing.</string>
+    <string name="keypad_suggested_allow_contacts">Allow Contacts</string>
+    <string name="keypad_suggested_empty_idle">Dial a number to search stored contacts, or pick from recent callers.</string>
+    <string name="keypad_suggested_empty_query">No stored contact or recent call matches \"%1$s\".</string>
 
     <!-- Local JSON Data Backup & Export -->
     <string name="backup_card_title">Data Backup &amp; JSON Export</string>
@@ -251,7 +261,7 @@
     <string name="dnd_status_off">Off</string>
     <string name="dnd_subtitle_on">Automatically rejecting all incoming calls not found in your contacts.</string>
     <string name="dnd_subtitle_off">Reject every incoming call except numbers saved in your contacts.</string>
-    <string name="dnd_contacts_permission_warning">Grant Contacts access so CallGuard can allow your saved contacts through Do Not Disturb.</string>
+    <string name="dnd_contacts_permission_warning">Grant Contacts access so CallCalm can allow your saved contacts through Do Not Disturb.</string>
     <string name="dnd_cd_switch">Enable or disable Do Not Disturb contacts-only mode</string>
     <string name="snackbar_dnd_enabled">Do Not Disturb enabled — rejecting calls not in your contacts</string>
     <string name="snackbar_dnd_disabled">Do Not Disturb disabled</string>
@@ -283,7 +293,7 @@
     <string name="blocked_list_badge_prefix">Prefix</string>
     <string name="blocked_list_default_number_label">Blocked phone number</string>
     <string name="blocked_list_empty_title">Your Blocked List Is Empty</string>
-    <string name="blocked_list_empty_body">Add a specific phone number or a spam prefix above. CallGuard checks this Room database before allowing any incoming call.</string>
+    <string name="blocked_list_empty_body">Add a specific phone number or a spam prefix above. CallCalm checks this Room database before allowing any incoming call.</string>
     <string name="blocked_list_empty_filter">No saved entries match your current filter.</string>
 
     <!-- Call Recording (In-Call, Settings & Library) -->
@@ -361,14 +371,14 @@
     <string name="battery_opt_status_unrestricted">Unrestricted</string>
     <string name="battery_opt_status_restricted">Optimized</string>
     <string name="battery_opt_status_bg_restricted">Restricted</string>
-    <string name="battery_opt_body_unrestricted">CallGuard is excluded from battery optimizations so Call Screening and Call Recording remain reliable in the background.</string>
-    <string name="battery_opt_body_restricted">Android battery optimization can delay CallScreeningService or stop call recording when the screen locks. Exclude CallGuard to keep background protection active.</string>
+    <string name="battery_opt_body_unrestricted">CallCalm is excluded from battery optimizations so Call Screening and Call Recording remain reliable in the background.</string>
+    <string name="battery_opt_body_restricted">Android battery optimization can delay CallScreeningService or stop call recording when the screen locks. Exclude CallCalm to keep background protection active.</string>
     <string name="battery_opt_body_bg_restricted">Background restriction is enabled in Android settings. Allow unrestricted battery usage so incoming spam screening and call recording do not stop.</string>
     <string name="battery_opt_btn_exclude">Exclude from Battery Optimization</string>
     <string name="battery_opt_btn_open_settings">Battery Settings</string>
     <string name="battery_opt_btn_manage">Manage</string>
     <string name="battery_opt_dialog_title">Keep Protection Running in Background</string>
-    <string name="battery_opt_dialog_body">To prevent Android from pausing CallGuard while your phone is locked or idle, allow unrestricted battery usage.</string>
+    <string name="battery_opt_dialog_body">To prevent Android from pausing CallCalm while your phone is locked or idle, allow unrestricted battery usage.</string>
     <string name="battery_opt_dialog_point_screening_title">Instant Call Screening</string>
     <string name="battery_opt_dialog_point_screening_desc">Keeps CallScreeningService responsive for spam blocking, Blocked List rules, and Do Not Disturb.</string>
     <string name="battery_opt_dialog_point_recording_title">Stable Call Recording</string>
@@ -377,8 +387,8 @@
     <string name="battery_opt_dialog_not_now">Not Now</string>
     <string name="battery_opt_recording_banner">Battery optimization is active and may interrupt background call recording.</string>
     <string name="battery_opt_recording_banner_cta">Exclude</string>
-    <string name="snackbar_battery_opt_granted">CallGuard excluded from battery optimizations</string>
-    <string name="snackbar_battery_opt_still_restricted">Battery optimization is still enabled for CallGuard</string>
+    <string name="snackbar_battery_opt_granted">CallCalm excluded from battery optimizations</string>
+    <string name="snackbar_battery_opt_still_restricted">Battery optimization is still enabled for CallCalm</string>
     <string name="snackbar_battery_opt_unavailable">Battery optimization settings are unavailable on this device</string>
 
     <!-- Unknown Caller Auto-Categorization & Recent Call History Swipe Gestures -->
@@ -468,9 +478,81 @@
     <string name="snackbar_backup_exported">Backup saved to %1$s (%2$d blocked calls, %3$d contacts)</string>
     <string name="snackbar_backup_failed">Backup export failed: %1$s</string>
     <string name="snackbar_undo">Undo</string>
-    <string name="snackbar_role_granted">CallGuard is now your default Caller ID &amp; Spam app</string>
+    <string name="snackbar_role_granted">CallCalm is now your default Caller ID &amp; Spam app</string>
     <string name="snackbar_role_denied">Call Screening role was not granted</string>
     <string name="snackbar_role_unavailable">Call Screening role is not available on this device</string>
     <string name="snackbar_permissions_granted">Phone permissions granted</string>
     <string name="snackbar_permissions_denied">Some phone permissions were denied</string>
+
+    <!-- About & Developer Credits -->
+    <string name="about_section_title">About CallCalm</string>
+    <string name="about_app_icon_cd">CallCalm app icon</string>
+    <string name="about_version_label">Version</string>
+    <string name="about_version_value">v%1$s (Build %2$d)</string>
+    <string name="about_developed_by_label">Developed by</string>
+    <string name="about_developer_value">Sunny Kumar</string>
+
+    <!-- Transactional Caller Whitelist -->
+    <string name="whitelist_nav_title">Trusted Callers Whitelist</string>
+    <string name="whitelist_nav_subtitle">Allow legitimate transactional callers after a CLI or campaign change via verified contacts or network-attested business identity.</string>
+    <string name="whitelist_nav_active_badge">%1$d active</string>
+    <string name="whitelist_nav_mode_verified_only">Verified contacts only</string>
+    <string name="whitelist_nav_mode_with_business">Contacts + Attested Business ID</string>
+    <string name="whitelist_nav_counts_summary">%1$d contacts • %2$d attested businesses</string>
+
+    <string name="whitelist_screen_title">Trusted Callers</string>
+    <string name="whitelist_screen_subtitle">%1$d active of %2$d whitelisted callers</string>
+    <string name="whitelist_cd_back">Back to Shield</string>
+
+    <string name="whitelist_trust_card_title">Whitelist Verification Mode</string>
+    <string name="whitelist_trust_card_subtitle">Choose how CallCalm verifies whitelisted transactional callers after a CLI or campaign change.</string>
+    <string name="whitelist_mode_verified_title">Verified Contacts Only</string>
+    <string name="whitelist_mode_verified_desc">Only allow callers matched by an exact whitelisted number or a saved contact on this device. Ignores network business names.</string>
+    <string name="whitelist_mode_attested_title">Verified Contacts + Attested Business ID</string>
+    <string name="whitelist_mode_attested_desc">Also allow whitelisted business names when the carrier provides STIR/SHAKEN network attestation (Android 11+).</string>
+    <string name="whitelist_security_note">Hidden, private, and STIR/SHAKEN-failed spoofed calls can never bypass blocking via the whitelist.</string>
+
+    <string name="whitelist_add_card_title">Add Trusted Transactional Caller</string>
+    <string name="whitelist_add_card_subtitle">Whitelist a legitimate caller so important alerts, OTPs, or appointments still ring after a number or campaign rotation.</string>
+    <string name="whitelist_tab_verified_contact">Verified Contact</string>
+    <string name="whitelist_tab_attested_business">Attested Business ID</string>
+    <string name="whitelist_btn_pick_contact">Pick from Contacts</string>
+    <string name="whitelist_contact_name_label">Contact / Caller Name</string>
+    <string name="whitelist_contact_name_placeholder">e.g. HDFC Fraud Desk, City Hospital</string>
+    <string name="whitelist_phone_number_label">Phone Number (optional if saved in Contacts)</string>
+    <string name="whitelist_phone_number_placeholder">e.g. +91 140 888 1234</string>
+    <string name="whitelist_business_name_label">Attested Business Identity</string>
+    <string name="whitelist_business_name_placeholder">e.g. HDFC Bank, City Hospital, FedEx</string>
+    <string name="whitelist_notes_label">Reason / Note (optional)</string>
+    <string name="whitelist_notes_placeholder">e.g. New CLI after campaign update</string>
+    <string name="whitelist_btn_add">Add to Whitelist</string>
+
+    <string name="whitelist_attested_disabled_banner">Attested Business ID matching is currently off. Enable it to allow carrier-verified business callers across rotated numbers.</string>
+    <string name="whitelist_btn_enable_attested">Enable Attested Mode</string>
+
+    <string name="whitelist_filter_all">All (%1$d)</string>
+    <string name="whitelist_filter_contacts">Verified Contacts (%1$d)</string>
+    <string name="whitelist_filter_businesses">Attested Business (%1$d)</string>
+
+    <string name="whitelist_badge_verified_contact">Verified Contact</string>
+    <string name="whitelist_badge_attested_business">Attested Business ID</string>
+    <string name="whitelist_badge_paused_by_mode">Paused by Trust Mode</string>
+    <string name="whitelist_cd_toggle">Toggle whitelist rule for %1$s</string>
+    <string name="whitelist_cd_delete">Remove %1$s from whitelist</string>
+    <string name="whitelist_cd_quick_action">Whitelist %1$s as a trusted transactional caller</string>
+
+    <string name="whitelist_empty_title">No whitelisted callers yet</string>
+    <string name="whitelist_empty_body">Add a verified contact or carrier-attested business identity above, or tap the shield-check button on any blocked call in history after a CLI change.</string>
+
+    <string name="whitelist_pick_contact_dialog_title">Select Verified Contact</string>
+    <string name="whitelist_pick_contact_search_hint">Search saved contacts…</string>
+    <string name="whitelist_pick_contact_empty">No saved contacts found.</string>
+    <string name="whitelist_pick_contact_no_permission">Grant Contacts permission on the Home tab to pick directly from saved contacts, or enter details manually.</string>
+
+    <string name="snackbar_whitelist_added">Whitelisted %1$s</string>
+    <string name="snackbar_whitelist_duplicate">%1$s is already whitelisted</string>
+    <string name="snackbar_whitelist_deleted">Removed %1$s from whitelist</string>
+    <string name="snackbar_whitelist_prefilled">Ready to whitelist %1$s</string>
+    <string name="snackbar_whitelist_mode_verified">Whitelist set to Verified Contacts Only</string>
+    <string name="snackbar_whitelist_mode_attested">Whitelist now allows Network-Attested Business IDs</string>
 </resources>

@@ -87,6 +87,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.ActivityNotFoundException
 import com.callguard.app.R
 import com.callguard.app.data.local.CallRecordingEntity
+import com.callguard.app.data.repository.WhitelistTrustMode
 import com.callguard.app.telecom.BatteryOptimizationHelper
 import com.callguard.app.telecom.CallAudioRecorder
 import com.callguard.app.telecom.CallNotificationManager
@@ -132,10 +133,11 @@ fun CallGuardScreen(
     }
 
     // Pressing Back from secondary tabs (Keypad / Shield) returns cleanly to Home
-    // when not inside a Shield sub-screen (Blocked List / Call Recordings handle their own BackHandler).
+    // when not inside a Shield sub-screen (Blocked List / Whitelist / Call Recordings handle their own BackHandler).
     BackHandler(
         enabled = uiState.selectedTab != CallGuardTab.HOME &&
             !uiState.isBlockedListScreenOpen &&
+            !uiState.isWhitelistScreenOpen &&
             !uiState.isCallRecordingsScreenOpen &&
             uiState.selectedContactDetail == null
     ) {
@@ -579,6 +581,51 @@ fun CallGuardScreen(
                         duration = SnackbarDuration.Short
                     )
                 }
+                is CallGuardEvent.WhitelistAdded -> {
+                    snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.snackbar_whitelist_added, event.displayName),
+                        duration = SnackbarDuration.Short
+                    )
+                }
+                is CallGuardEvent.WhitelistDuplicate -> {
+                    snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.snackbar_whitelist_duplicate, event.displayName),
+                        duration = SnackbarDuration.Short
+                    )
+                }
+                is CallGuardEvent.WhitelistDeleted -> {
+                    val result = snackbarHostState.showSnackbar(
+                        message = context.getString(
+                            R.string.snackbar_whitelist_deleted,
+                            event.entity.displayName
+                        ),
+                        actionLabel = context.getString(R.string.snackbar_undo),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.undoDeleteWhitelistEntry(event.entity)
+                    }
+                }
+                is CallGuardEvent.WhitelistPrefilled -> {
+                    snackbarHostState.showSnackbar(
+                        message = context.getString(
+                            R.string.snackbar_whitelist_prefilled,
+                            event.numberOrLabel
+                        ),
+                        duration = SnackbarDuration.Short
+                    )
+                }
+                is CallGuardEvent.WhitelistTrustModeChanged -> {
+                    val msgRes = if (event.mode == WhitelistTrustMode.VERIFIED_CONTACT_ONLY) {
+                        R.string.snackbar_whitelist_mode_verified
+                    } else {
+                        R.string.snackbar_whitelist_mode_attested
+                    }
+                    snackbarHostState.showSnackbar(
+                        message = context.getString(msgRes),
+                        duration = SnackbarDuration.Short
+                    )
+                }
             }
         }
     }
@@ -749,6 +796,21 @@ fun CallGuardScreen(
                                 onAddClick = viewModel::addPrefix,
                                 onToggleRuleActive = viewModel::togglePrefixActive,
                                 onDeleteRule = viewModel::deletePrefix,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else if (uiState.isWhitelistScreenOpen) {
+                            WhitelistScreen(
+                                uiState = uiState,
+                                onBack = viewModel::closeWhitelistScreen,
+                                onSelectTrustMode = viewModel::setWhitelistTrustMode,
+                                onSelectEntryType = viewModel::onWhitelistEntryTypeSelected,
+                                onNameInputChanged = viewModel::onWhitelistNameInputChanged,
+                                onNumberInputChanged = viewModel::onWhitelistNumberInputChanged,
+                                onNotesInputChanged = viewModel::onWhitelistNotesInputChanged,
+                                onPickContact = viewModel::onWhitelistContactPicked,
+                                onAddClick = viewModel::addWhitelistedCaller,
+                                onToggleEntryActive = viewModel::toggleWhitelistEntryActive,
+                                onDeleteEntry = viewModel::deleteWhitelistEntry,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else if (uiState.isCallRecordingsScreenOpen) {
@@ -1001,6 +1063,18 @@ fun CallGuardScreen(
                                     )
                                 }
 
+                                // Transactional Caller Whitelist Entry Card (Verified Contacts & Attested Business ID)
+                                item(key = "whitelist_nav_card") {
+                                    WhitelistNavigationCard(
+                                        totalCount = uiState.whitelistedCallers.size,
+                                        activeCount = uiState.activeWhitelistCount,
+                                        verifiedContactCount = uiState.whitelistedContactCount,
+                                        attestedBusinessCount = uiState.whitelistedBusinessCount,
+                                        trustMode = uiState.spamBlockerSettings.whitelistTrustMode,
+                                        onOpenWhitelist = viewModel::openWhitelistScreen
+                                    )
+                                }
+
                                 // Blocked Call History Section Header
                                 item(key = "blocked_history_header") {
                                     Spacer(modifier = Modifier.height(8.dp))
@@ -1024,9 +1098,18 @@ fun CallGuardScreen(
                                         BlockedCallLogRow(
                                             log = blockedLog,
                                             onDelete = { viewModel.deleteBlockedCall(blockedLog) },
+                                            onWhitelist = {
+                                                viewModel.prefillWhitelistFromBlockedCall(blockedLog)
+                                            },
                                             modifier = Modifier.animateItem()
                                         )
                                     }
+                                }
+
+                                // About CallCalm: Version Details & Developer Credits
+                                item(key = "about_app_card") {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    AboutAppCard()
                                 }
 
                                 item(key = "bottom_spacer") {
@@ -1070,6 +1153,7 @@ fun CallGuardScreen(
                             onDialerBackspace = viewModel::onDialerBackspace,
                             onDialerClear = viewModel::onDialerClear,
                             onQuickBlockNumber = viewModel::prefillBlockPrefixFromCall,
+                            onRefreshContacts = { viewModel.refreshDeviceContacts(force = true) },
                             onShowMessage = { message ->
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar(message)
@@ -1100,20 +1184,14 @@ private fun CallGuardHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
+            Image(
+                painter = painterResource(id = R.drawable.ic_callcalm_badge),
+                contentDescription = stringResource(R.string.about_app_icon_cd),
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Security,
-                    contentDescription = stringResource(R.string.cd_shield_icon),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+                    .clip(RoundedCornerShape(12.dp))
+            )
             Column {
                 Text(
                     text = stringResource(R.string.app_name),

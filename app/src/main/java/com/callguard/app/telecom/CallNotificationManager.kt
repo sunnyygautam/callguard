@@ -131,10 +131,13 @@ object CallNotificationManager {
             CallLifecycleState.DISCONNECTING -> context.getString(R.string.incall_state_disconnecting)
             CallLifecycleState.DISCONNECTED -> context.getString(R.string.incall_state_disconnected)
         }
+        val statusWithSim = callState.simSlotInfo?.let { simInfo ->
+            "$baseStatusText • ${simInfo.fullLabel}"
+        } ?: baseStatusText
         val statusText = if (callState.isRecording) {
-            context.getString(R.string.notif_call_recording_status, baseStatusText)
+            context.getString(R.string.notif_call_recording_status, statusWithSim)
         } else {
-            baseStatusText
+            statusWithSim
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)

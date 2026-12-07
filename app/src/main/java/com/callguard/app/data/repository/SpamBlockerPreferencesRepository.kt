@@ -31,6 +31,32 @@ enum class CarrierSpamAction {
 }
 
 /**
+ * Policy controlling how CallCalm matches whitelisted transactional callers after a CLI
+ * or campaign number change.
+ */
+enum class WhitelistTrustMode {
+    /**
+     * Strict mode: only allow whitelisted entries verified by a saved contact or exact
+     * whitelisted phone number. Network business-name entries are ignored.
+     */
+    VERIFIED_CONTACT_ONLY,
+
+    /**
+     * Flexible mode: allow whitelisted verified contacts AND legitimate transactional callers
+     * whose business identity is cryptographically attested by the mobile network
+     * (STIR/SHAKEN passed + matching network business display name).
+     */
+    VERIFIED_CONTACT_AND_ATTESTED_BUSINESS;
+
+    companion object {
+        fun fromStoredValue(raw: String?): WhitelistTrustMode {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+                ?: VERIFIED_CONTACT_ONLY
+        }
+    }
+}
+
+/**
  * User-configurable spam blocking, ringtone, vibration, and notification settings
  * persisted locally via Jetpack DataStore.
  */
@@ -42,6 +68,7 @@ data class SpamBlockerSettings(
     val blockSpoofedStirShakenCalls: Boolean = true,
     val blockCarrierReportedSpam: Boolean = true,
     val carrierSpamAction: CarrierSpamAction = CarrierSpamAction.BLOCK,
+    val whitelistTrustMode: WhitelistTrustMode = WhitelistTrustMode.VERIFIED_CONTACT_ONLY,
     val silenceOnlyMode: Boolean = false,
     val ringtoneEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
@@ -68,6 +95,7 @@ class SpamBlockerPreferencesRepository(
         val BLOCK_SPOOFED_STIR_SHAKEN = booleanPreferencesKey("block_spoofed_stir_shaken")
         val BLOCK_CARRIER_REPORTED_SPAM = booleanPreferencesKey("block_carrier_reported_spam")
         val CARRIER_SPAM_ACTION = stringPreferencesKey("carrier_spam_action")
+        val WHITELIST_TRUST_MODE = stringPreferencesKey("whitelist_trust_mode")
         val SILENCE_ONLY_MODE = booleanPreferencesKey("silence_only_mode")
         val RINGTONE_ENABLED = booleanPreferencesKey("ringtone_enabled")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
@@ -88,6 +116,7 @@ class SpamBlockerPreferencesRepository(
             blockSpoofedStirShakenCalls = prefs[Keys.BLOCK_SPOOFED_STIR_SHAKEN] ?: true,
             blockCarrierReportedSpam = prefs[Keys.BLOCK_CARRIER_REPORTED_SPAM] ?: true,
             carrierSpamAction = CarrierSpamAction.fromStoredValue(prefs[Keys.CARRIER_SPAM_ACTION]),
+            whitelistTrustMode = WhitelistTrustMode.fromStoredValue(prefs[Keys.WHITELIST_TRUST_MODE]),
             silenceOnlyMode = prefs[Keys.SILENCE_ONLY_MODE] ?: false,
             ringtoneEnabled = prefs[Keys.RINGTONE_ENABLED] ?: true,
             vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
@@ -128,6 +157,10 @@ class SpamBlockerPreferencesRepository(
 
     suspend fun setCarrierSpamAction(action: CarrierSpamAction) {
         context.spamBlockerDataStore.edit { it[Keys.CARRIER_SPAM_ACTION] = action.name }
+    }
+
+    suspend fun setWhitelistTrustMode(mode: WhitelistTrustMode) {
+        context.spamBlockerDataStore.edit { it[Keys.WHITELIST_TRUST_MODE] = mode.name }
     }
 
     suspend fun setSilenceOnlyMode(enabled: Boolean) {
@@ -188,6 +221,7 @@ class SpamBlockerPreferencesRepository(
             prefs[Keys.BLOCK_SPOOFED_STIR_SHAKEN] = restored.blockSpoofedStirShakenCalls
             prefs[Keys.BLOCK_CARRIER_REPORTED_SPAM] = restored.blockCarrierReportedSpam
             prefs[Keys.CARRIER_SPAM_ACTION] = restored.carrierSpamAction.name
+            prefs[Keys.WHITELIST_TRUST_MODE] = restored.whitelistTrustMode.name
             prefs[Keys.SILENCE_ONLY_MODE] = restored.silenceOnlyMode
             prefs[Keys.RINGTONE_ENABLED] = restored.ringtoneEnabled
             prefs[Keys.VIBRATION_ENABLED] = restored.vibrationEnabled

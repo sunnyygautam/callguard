@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "CallGuard"
+rootProject.name = "CallCalm"
 
 include(":app")

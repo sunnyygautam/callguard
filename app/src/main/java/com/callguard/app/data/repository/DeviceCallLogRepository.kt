@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CallLog
 import androidx.core.content.ContextCompat
+import com.callguard.app.telecom.SimSlotResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -27,7 +28,9 @@ data class DeviceCallLogEntry(
     val cachedName: String?,
     val type: DeviceCallType,
     val dateMillis: Long,
-    val durationSeconds: Long
+    val durationSeconds: Long,
+    val simSlot: Int? = null,
+    val simCarrierName: String? = null
 )
 
 /**
@@ -84,9 +87,11 @@ class DeviceCallLogRepository(
                 CallLog.Calls.CACHED_NAME,
                 CallLog.Calls.TYPE,
                 CallLog.Calls.DATE,
-                CallLog.Calls.DURATION
+                CallLog.Calls.DURATION,
+                CallLog.Calls.PHONE_ACCOUNT_ID
             )
 
+            val simSnapshot = SimSlotResolver.loadSnapshot(context)
             val entries = mutableListOf<DeviceCallLogEntry>()
             try {
                 context.contentResolver.query(
@@ -102,6 +107,7 @@ class DeviceCallLogRepository(
                     val typeIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
                     val dateIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
                     val durationIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
+                    val phoneAccountIdIdx = cursor.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
 
                     while (cursor.moveToNext() && entries.size < limit) {
                         val rawType = cursor.getInt(typeIdx)
@@ -113,6 +119,15 @@ class DeviceCallLogRepository(
                             CallLog.Calls.BLOCKED_TYPE -> DeviceCallType.REJECTED
                             else -> DeviceCallType.INCOMING
                         }
+                        val rawAccountId = if (phoneAccountIdIdx >= 0) {
+                            cursor.getString(phoneAccountIdIdx)
+                        } else {
+                            null
+                        }
+                        val simInfo = SimSlotResolver.resolveFromAccountId(
+                            accountId = rawAccountId,
+                            snapshot = simSnapshot
+                        )
 
                         entries.add(
                             DeviceCallLogEntry(
@@ -121,7 +136,9 @@ class DeviceCallLogRepository(
                                 cachedName = cursor.getString(nameIdx)?.takeIf { it.isNotBlank() },
                                 type = mappedType,
                                 dateMillis = cursor.getLong(dateIdx),
-                                durationSeconds = cursor.getLong(durationIdx).coerceAtLeast(0L)
+                                durationSeconds = cursor.getLong(durationIdx).coerceAtLeast(0L),
+                                simSlot = simInfo?.slotNumber,
+                                simCarrierName = simInfo?.carrierName
                             )
                         )
                     }
@@ -149,9 +166,11 @@ class DeviceCallLogRepository(
             CallLog.Calls.CACHED_NAME,
             CallLog.Calls.TYPE,
             CallLog.Calls.DATE,
-            CallLog.Calls.DURATION
+            CallLog.Calls.DURATION,
+            CallLog.Calls.PHONE_ACCOUNT_ID
         )
 
+        val simSnapshot = SimSlotResolver.loadSnapshot(context)
         val matched = mutableListOf<DeviceCallLogEntry>()
         try {
             context.contentResolver.query(
@@ -167,6 +186,7 @@ class DeviceCallLogRepository(
                 val typeIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
                 val dateIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
                 val durationIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
+                val phoneAccountIdIdx = cursor.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
 
                 var scanned = 0
                 val maxScan = 1_500
@@ -190,6 +210,15 @@ class DeviceCallLogRepository(
                         CallLog.Calls.BLOCKED_TYPE -> DeviceCallType.REJECTED
                         else -> DeviceCallType.INCOMING
                     }
+                    val rawAccountId = if (phoneAccountIdIdx >= 0) {
+                        cursor.getString(phoneAccountIdIdx)
+                    } else {
+                        null
+                    }
+                    val simInfo = SimSlotResolver.resolveFromAccountId(
+                        accountId = rawAccountId,
+                        snapshot = simSnapshot
+                    )
 
                     matched.add(
                         DeviceCallLogEntry(
@@ -198,7 +227,9 @@ class DeviceCallLogRepository(
                             cachedName = cursor.getString(nameIdx)?.takeIf { it.isNotBlank() },
                             type = mappedType,
                             dateMillis = cursor.getLong(dateIdx),
-                            durationSeconds = cursor.getLong(durationIdx).coerceAtLeast(0L)
+                            durationSeconds = cursor.getLong(durationIdx).coerceAtLeast(0L),
+                            simSlot = simInfo?.slotNumber,
+                            simCarrierName = simInfo?.carrierName
                         )
                     )
                 }

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PhoneDisabled
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -44,6 +45,7 @@ import com.callguard.app.R
 import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.ml.SpamMlAnalysisService
 import com.callguard.app.ui.theme.PrefixMonoStyle
+import com.callguard.app.ui.theme.ShieldActiveEmerald
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -130,6 +132,7 @@ internal fun BlockedCallHistoryHeader(
 internal fun BlockedCallLogRow(
     log: BlockedCallLogEntity,
     onDelete: () -> Unit,
+    onWhitelist: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val formattedTimestamp = remember(log.blockedAt) {
@@ -255,6 +258,24 @@ internal fun BlockedCallLogRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (onWhitelist != null && log.normalizedNumber.isNotBlank()) {
+                IconButton(
+                    onClick = onWhitelist,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("blocked_call_whitelist_${log.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = stringResource(
+                            R.string.whitelist_cd_quick_action,
+                            log.phoneNumber
+                        ),
+                        tint = ShieldActiveEmerald
+                    )
+                }
             }
 
             IconButton(

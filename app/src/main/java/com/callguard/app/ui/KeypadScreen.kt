@@ -24,17 +24,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,11 +95,20 @@ internal fun KeypadScreen(
     onDialerBackspace: () -> Unit,
     onDialerClear: () -> Unit,
     onQuickBlockNumber: (String, String?) -> Unit,
+    onRefreshContacts: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var pendingCallNumber by remember { mutableStateOf<String?>(null) }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onRefreshContacts()
+        }
+    }
 
     val callPhonePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -136,16 +149,21 @@ internal fun KeypadScreen(
         }
     }
 
+    val candidateContacts = if (uiState.dialerInput.isBlank()) {
+        uiState.deviceContacts
+    } else {
+        uiState.dialerSearchedContacts
+    }
     val suggestions = remember(
         uiState.dialerInput,
-        uiState.deviceContacts,
+        candidateContacts,
         uiState.deviceCallLogs
     ) {
         SuggestedContactsMatcher.buildKeypadSuggestions(
             dialerInput = uiState.dialerInput,
-            contacts = uiState.deviceContacts,
+            contacts = candidateContacts,
             recentCalls = uiState.deviceCallLogs,
-            maxResults = if (uiState.dialerInput.isBlank()) 5 else 8
+            maxResults = if (uiState.dialerInput.isBlank()) 3 else 10
         )
     }
 
@@ -199,7 +217,22 @@ internal fun KeypadScreen(
                 }
             }
 
-            // Tactile Numeric Keypad & Call Controls on Top
+            // Live Suggestion Box directly above Keypad so matches appear immediately as digits are dialed
+            item(key = "keypad_suggested_section") {
+                SuggestedCallersCard(
+                    dialerInput = uiState.dialerInput,
+                    suggestions = suggestions,
+                    isSearching = uiState.isSearchingDialerContacts,
+                    hasContactsPermission = uiState.hasContactsPermission,
+                    onRequestContactsPermission = {
+                        contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    },
+                    onSelectSuggestion = { onDialerNumberSelected(it.phoneNumber) },
+                    onCallSuggestion = { initiateCall(it.phoneNumber) }
+                )
+            }
+
+            // Tactile Numeric Keypad & Call Controls
             item(key = "keypad_dialer_card") {
                 NumericKeypadCard(
                     dialerInput = uiState.dialerInput,
@@ -215,16 +248,6 @@ internal fun KeypadScreen(
                 )
             }
 
-            // Suggested Section Below Keypad
-            item(key = "keypad_suggested_section") {
-                SuggestedCallersCard(
-                    dialerInput = uiState.dialerInput,
-                    suggestions = suggestions,
-                    onSelectSuggestion = { onDialerNumberSelected(it.phoneNumber) },
-                    onCallSuggestion = { initiateCall(it.phoneNumber) }
-                )
-            }
-
             item(key = "keypad_bottom_spacer") {
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -236,23 +259,35 @@ internal fun KeypadScreen(
 private fun SuggestedCallersCard(
     dialerInput: String,
     suggestions: List<KeypadSuggestion>,
+    isSearching: Boolean,
+    hasContactsPermission: Boolean,
+    onRequestContactsPermission: () -> Unit,
     onSelectSuggestion: (KeypadSuggestion) -> Unit,
     onCallSuggestion: (KeypadSuggestion) -> Unit
 ) {
+    val isDialing = dialerInput.isNotBlank()
+
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("keypad_suggested_card"),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isDialing && suggestions.isNotEmpty()) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
         elevation = CardDefaults.outlinedCardElevation(defaultElevation = 1.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -264,60 +299,125 @@ private fun SuggestedCallersCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
+                        imageVector = if (isDialing) Icons.Rounded.Contacts else Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = if (isDialing) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        },
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = stringResource(R.string.keypad_suggested_header),
-                        style = MaterialTheme.typography.titleMedium,
+                        text = stringResource(
+                            if (isDialing) {
+                                R.string.keypad_suggested_dial_header
+                            } else {
+                                R.string.keypad_suggested_header
+                            }
+                        ),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                if (suggestions.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isSearching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
+                    if (suggestions.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.keypad_suggested_matches_badge,
+                                    suggestions.size
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!hasContactsPermission) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = stringResource(
-                                R.string.keypad_suggested_matches_badge,
-                                suggestions.size
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            text = stringResource(R.string.keypad_suggested_permission_prompt),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
                         )
+                        OutlinedButton(
+                            onClick = onRequestContactsPermission,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .testTag("keypad_allow_contacts_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.keypad_suggested_allow_contacts),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                     }
                 }
             }
 
             if (suggestions.isEmpty()) {
                 Text(
-                    text = if (dialerInput.isBlank()) {
-                        stringResource(R.string.keypad_suggested_empty_idle)
-                    } else {
-                        stringResource(R.string.keypad_suggested_empty_query, dialerInput)
+                    text = when {
+                        isSearching -> stringResource(R.string.keypad_suggested_searching)
+                        !isDialing -> stringResource(R.string.keypad_suggested_empty_idle)
+                        else -> stringResource(R.string.keypad_suggested_empty_query, dialerInput)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .padding(vertical = 6.dp)
+                        .padding(vertical = 4.dp)
                         .testTag("keypad_suggested_empty")
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 196.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     suggestions.forEachIndexed { index, suggestion ->
                         if (index > 0) {
                             HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                             )
                         }
                         SuggestionRow(
                             suggestion = suggestion,
-                            highlightMatches = dialerInput.isNotBlank(),
+                            highlightMatches = isDialing,
                             onSelect = { onSelectSuggestion(suggestion) },
                             onCall = { onCallSuggestion(suggestion) }
                         )
@@ -419,18 +519,26 @@ private fun SuggestionRow(
                 )
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                    color = if (suggestion.isSavedContact) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    }
                 ) {
                     Text(
                         text = stringResource(
-                            if (suggestion.isFromRecentCall) {
-                                R.string.keypad_suggested_recent_badge
-                            } else {
+                            if (suggestion.isSavedContact) {
                                 R.string.keypad_suggested_contact_badge
+                            } else {
+                                R.string.keypad_suggested_recent_badge
                             }
                         ),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (suggestion.isSavedContact) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }
@@ -487,25 +595,30 @@ private fun NumericKeypadCard(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Number Display Bar
+            // Number Display Bar (fixed height & font size so typing never expands the box)
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .testTag("dialer_number_display_box")
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        .fillMaxSize()
+                        .padding(start = 16.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = dialerInput.ifEmpty { stringResource(R.string.dialer_input_placeholder) },
-                        style = MaterialTheme.typography.headlineSmall.copy(
+                        style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = if (dialerInput.isEmpty()) 17.sp else 26.sp
+                            fontSize = 20.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = if (dialerInput.isEmpty()) FontWeight.Normal else FontWeight.SemiBold
                         ),
                         color = if (dialerInput.isEmpty()) {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -519,25 +632,30 @@ private fun NumericKeypadCard(
                             .testTag("dialer_number_display")
                     )
 
-                    if (dialerInput.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    onClick = onBackspace,
-                                    onLongClick = onClear
+                    Box(
+                        modifier = Modifier.size(48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (dialerInput.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .combinedClickable(
+                                        onClick = onBackspace,
+                                        onLongClick = onClear
+                                    )
+                                    .testTag("dialer_backspace_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.Backspace,
+                                    contentDescription = stringResource(R.string.dialer_cd_backspace),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                .padding(10.dp)
-                                .testTag("dialer_backspace_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.Backspace,
-                                contentDescription = stringResource(R.string.dialer_cd_backspace),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            }
                         }
                     }
                 }

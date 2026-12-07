@@ -1174,13 +1174,28 @@ private fun DeviceCallLogRow(
                         append(formattedDuration)
                     }
                 }
-                Text(
-                    text = metaText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (entry.simSlot != null) {
+                        SimSlotBadge(
+                            simSlot = entry.simSlot,
+                            carrierName = entry.simCarrierName,
+                            showCarrierName = false,
+                            modifier = Modifier.testTag("call_row_sim_badge_${entry.id}")
+                        )
+                    }
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
 
                 if (mlAnalysis != null || callerCategory != null) {
                     Row(

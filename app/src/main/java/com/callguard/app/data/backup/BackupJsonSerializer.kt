@@ -6,6 +6,7 @@ import com.callguard.app.data.local.BlockedPrefixEntity
 import com.callguard.app.data.repository.CarrierSpamAction
 import com.callguard.app.data.repository.DeviceContactEntry
 import com.callguard.app.data.repository.SpamBlockerSettings
+import com.callguard.app.data.repository.WhitelistTrustMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -112,6 +113,7 @@ object BackupJsonSerializer {
             append("    \"blockSpoofedStirShakenCalls\": ").append(settings.blockSpoofedStirShakenCalls).append(",\n")
             append("    \"blockCarrierReportedSpam\": ").append(settings.blockCarrierReportedSpam).append(",\n")
             append("    \"carrierSpamAction\": ").append(quote(settings.carrierSpamAction.name)).append(",\n")
+            append("    \"whitelistTrustMode\": ").append(quote(settings.whitelistTrustMode.name)).append(",\n")
             append("    \"silenceOnlyMode\": ").append(settings.silenceOnlyMode).append(",\n")
             append("    \"ringtoneEnabled\": ").append(settings.ringtoneEnabled).append(",\n")
             append("    \"vibrationEnabled\": ").append(settings.vibrationEnabled).append(",\n")
@@ -210,6 +212,9 @@ object BackupJsonSerializer {
                 blockCarrierReportedSpam = obj.boolOrDefault("blockCarrierReportedSpam", defaults.blockCarrierReportedSpam),
                 carrierSpamAction = CarrierSpamAction.fromStoredValue(
                     obj.stringOrDefault("carrierSpamAction", defaults.carrierSpamAction.name)
+                ),
+                whitelistTrustMode = WhitelistTrustMode.fromStoredValue(
+                    obj.stringOrDefault("whitelistTrustMode", defaults.whitelistTrustMode.name)
                 ),
                 silenceOnlyMode = obj.boolOrDefault("silenceOnlyMode", defaults.silenceOnlyMode),
                 ringtoneEnabled = obj.boolOrDefault("ringtoneEnabled", defaults.ringtoneEnabled),

@@ -1,8 +1,9 @@
-# CallGuard 🛡️
+# CallCalm: Guard & Block Calls 🛡️
 
-> **Zero Ads. 100% Offline & Privacy-First. Smart Dialer, Call Screening, Recording & On-Device Summarization.**
+> **Launcher Name:** `CallCalm` · **Play Store Title:** `CallCalm: Guard & Block Calls` · **Developed by:** Dreams With Emotions (Sunny Kumar Gautam)
+> **Zero Ads. 100% Offline & Privacy-First. Smart Dialer, Dual-SIM Indicator, Call Screening, Recording & On-Device Summarization.**
 
-CallGuard is a modern, offline-first Android phone and call-protection application created with **Google AI Studio**, built using Kotlin and Jetpack Compose. Operating completely on-device with **no internet permission**, no cloud accounts, and no third-party tracking, CallGuard combines a native Material You dialer, layered spam & prefix call screening, local `.m4a` call recording with on-device conversation summaries, and portable JSON backup & restore.
+CallCalm is a modern, offline-first Android phone and call-protection application created with **Google AI Studio**, built using Kotlin and Jetpack Compose. Operating completely on-device with **no internet permission**, no cloud accounts, and no third-party tracking, CallCalm combines a native Material You dialer with live stored-contact dialing suggestions, SIM 1 / SIM 2 indicators, layered spam & carrier-spam call screening, local `.m4a` call recording with on-device conversation summaries, and portable JSON backup & restore.
 
 ---
 

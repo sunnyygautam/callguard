@@ -13,9 +13,12 @@ import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.data.local.BlockedMatchType
 import com.callguard.app.data.local.BlockedPrefixEntity
 import com.callguard.app.data.local.CallRecordingEntity
+import com.callguard.app.data.local.WhitelistEntryType
+import com.callguard.app.data.local.WhitelistedCallerEntity
 import com.callguard.app.data.model.BlockedCallsSummary
 import com.callguard.app.data.model.DailyBlockedCallsAggregator
 import com.callguard.app.data.repository.AddPrefixResult
+import com.callguard.app.data.repository.AddWhitelistResult
 import com.callguard.app.data.repository.BlockedCallLogRepository
 import com.callguard.app.data.repository.CallRecordingRepository
 import com.callguard.app.data.repository.CarrierSpamAction
@@ -29,6 +32,8 @@ import com.callguard.app.data.repository.PrefixRepository
 import com.callguard.app.data.repository.RecordingExportResult
 import com.callguard.app.data.repository.SpamBlockerPreferencesRepository
 import com.callguard.app.data.repository.SpamBlockerSettings
+import com.callguard.app.data.repository.WhitelistRepository
+import com.callguard.app.data.repository.WhitelistTrustMode
 import com.callguard.app.ml.CallerCategoryResult
 import com.callguard.app.ml.OnDeviceCallSummarizer
 import com.callguard.app.ml.SpamMlAnalysisResult
@@ -85,6 +90,7 @@ enum class CallHistoryFilter {
 data class CallGuardUiState(
     val selectedTab: CallGuardTab = CallGuardTab.HOME,
     val isBlockedListScreenOpen: Boolean = false,
+    val isWhitelistScreenOpen: Boolean = false,
     val isCallRecordingsScreenOpen: Boolean = false,
     val selectedContactDetail: ContactDetailUiState? = null,
     val selectedBlockedMatchType: String = BlockedMatchType.EXACT_NUMBER,
@@ -92,6 +98,12 @@ data class CallGuardUiState(
     val labelInput: String = "",
     @StringRes val prefixErrorRes: Int? = null,
     val prefixes: List<BlockedPrefixEntity> = emptyList(),
+    val whitelistedCallers: List<WhitelistedCallerEntity> = emptyList(),
+    val whitelistFormEntryType: String = WhitelistEntryType.VERIFIED_CONTACT,
+    val whitelistFormName: String = "",
+    val whitelistFormNumber: String = "",
+    val whitelistFormNotes: String = "",
+    val whitelistFormError: String? = null,
     val blockedCallLogs: List<BlockedCallLogEntity> = emptyList(),
     val callRecordings: List<CallRecordingEntity> = emptyList(),
     val summarizingRecordingIds: Set<Long> = emptySet(),
@@ -107,6 +119,8 @@ data class CallGuardUiState(
     ),
     val batteryOptimizationStatus: BatteryOptimizationStatus = BatteryOptimizationStatus(),
     val dialerInput: String = "",
+    val dialerSearchedContacts: List<DeviceContactEntry> = emptyList(),
+    val isSearchingDialerContacts: Boolean = false,
     val deviceContacts: List<DeviceContactEntry> = emptyList(),
     val searchedContacts: List<DeviceContactEntry> = emptyList(),
     val isSearchingContacts: Boolean = false,
@@ -145,6 +159,15 @@ data class CallGuardUiState(
 
     val callRecordingsTotalBytes: Long
         get() = callRecordings.sumOf { it.fileSizeBytes }
+
+    val activeWhitelistCount: Int
+        get() = whitelistedCallers.count { it.isActive }
+
+    val whitelistedContactCount: Int
+        get() = whitelistedCallers.count { it.isVerifiedContact }
+
+    val whitelistedBusinessCount: Int
+        get() = whitelistedCallers.count { it.isAttestedBusiness }
 }
 
 /**
@@ -174,6 +197,11 @@ sealed interface CallGuardEvent {
     data class BackupRestored(val result: BackupRestoreResult.Success) : CallGuardEvent
     data class BackupRestoreFailed(val reason: String) : CallGuardEvent
     data object HistoryCleared : CallGuardEvent
+    data class WhitelistAdded(val displayName: String) : CallGuardEvent
+    data class WhitelistDuplicate(val displayName: String) : CallGuardEvent
+    data class WhitelistDeleted(val entity: WhitelistedCallerEntity) : CallGuardEvent
+    data class WhitelistPrefilled(val numberOrLabel: String) : CallGuardEvent
+    data class WhitelistTrustModeChanged(val mode: WhitelistTrustMode) : CallGuardEvent
 }
 
 /**
@@ -182,6 +210,7 @@ sealed interface CallGuardEvent {
  */
 class CallGuardViewModel(
     private val prefixRepository: PrefixRepository,
+    private val whitelistRepository: WhitelistRepository,
     private val callLogRepository: BlockedCallLogRepository,
     private val callRecordingRepository: CallRecordingRepository,
     private val onDeviceCallSummarizer: OnDeviceCallSummarizer,
@@ -201,6 +230,14 @@ class CallGuardViewModel(
         @StringRes val prefixErrorRes: Int? = null
     )
 
+    private data class WhitelistFormState(
+        val entryType: String = WhitelistEntryType.VERIFIED_CONTACT,
+        val nameInput: String = "",
+        val numberInput: String = "",
+        val notesInput: String = "",
+        val errorMessage: String? = null
+    )
+
     private data class SelectedContactDetailRaw(
         val profile: ContactDetailProfile,
         val fetchedCallHistory: List<DeviceCallLogEntry> = emptyList(),
@@ -210,11 +247,14 @@ class CallGuardViewModel(
     private data class PhoneUiState(
         val selectedTab: CallGuardTab = CallGuardTab.HOME,
         val isBlockedListScreenOpen: Boolean = false,
+        val isWhitelistScreenOpen: Boolean = false,
         val isCallRecordingsScreenOpen: Boolean = false,
         val selectedContactDetail: SelectedContactDetailRaw? = null,
         val hasRecordAudioPermission: Boolean = false,
         val batteryOptimizationStatus: BatteryOptimizationStatus = BatteryOptimizationStatus(),
         val dialerInput: String = "",
+        val dialerSearchedContacts: List<DeviceContactEntry> = emptyList(),
+        val isSearchingDialerContacts: Boolean = false,
         val deviceContacts: List<DeviceContactEntry> = emptyList(),
         val searchedContacts: List<DeviceContactEntry> = emptyList(),
         val isSearchingContacts: Boolean = false,
@@ -238,7 +278,9 @@ class CallGuardViewModel(
         val form: FormState,
         val prefixes: List<BlockedPrefixEntity>,
         val callLogs: List<BlockedCallLogEntity>,
-        val spamSettings: SpamBlockerSettings
+        val spamSettings: SpamBlockerSettings,
+        val whitelistForm: WhitelistFormState,
+        val whitelistedCallers: List<WhitelistedCallerEntity>
     )
 
     private data class RecordingsSnapshot(
@@ -266,10 +308,12 @@ class CallGuardViewModel(
     private val recordingPlayer = CallRecordingPlayer()
     private val summarizingRecordingIds = MutableStateFlow<Set<Long>>(emptySet())
     private var contactSearchJob: Job? = null
+    private var dialerContactSearchJob: Job? = null
     private var contactDetailJob: Job? = null
     private var lastContactsRefreshMs: Long = 0L
     private var lastCallHistoryRefreshMs: Long = 0L
     private val formState = MutableStateFlow(FormState())
+    private val whitelistFormState = MutableStateFlow(WhitelistFormState())
     private val screeningStatus = MutableStateFlow(initialStatus)
     private val phoneUiState = MutableStateFlow(
         PhoneUiState(
@@ -283,13 +327,28 @@ class CallGuardViewModel(
     private val _events = MutableSharedFlow<CallGuardEvent>()
     val events: SharedFlow<CallGuardEvent> = _events.asSharedFlow()
 
+    private val whitelistBundleState = combine(
+        whitelistFormState,
+        whitelistRepository.observeAll()
+    ) { form, entries ->
+        form to entries
+    }
+
     private val coreShieldState = combine(
         formState,
         prefixRepository.allPrefixes,
         callLogRepository.allBlockedCalls,
-        spamPrefsRepository.settings
-    ) { form, prefixes, callLogs, spamSettings ->
-        CoreShieldSnapshot(form, prefixes, callLogs, spamSettings)
+        spamPrefsRepository.settings,
+        whitelistBundleState
+    ) { form, prefixes, callLogs, spamSettings, whitelistBundle ->
+        CoreShieldSnapshot(
+            form = form,
+            prefixes = prefixes,
+            callLogs = callLogs,
+            spamSettings = spamSettings,
+            whitelistForm = whitelistBundle.first,
+            whitelistedCallers = whitelistBundle.second
+        )
     }
 
     private val recordingsState = combine(
@@ -457,6 +516,7 @@ class CallGuardViewModel(
         CallGuardUiState(
             selectedTab = phone.selectedTab,
             isBlockedListScreenOpen = phone.isBlockedListScreenOpen,
+            isWhitelistScreenOpen = phone.isWhitelistScreenOpen,
             isCallRecordingsScreenOpen = phone.isCallRecordingsScreenOpen,
             selectedContactDetail = selectedDetailUi,
             selectedBlockedMatchType = core.form.selectedMatchType,
@@ -464,6 +524,12 @@ class CallGuardViewModel(
             labelInput = core.form.labelInput,
             prefixErrorRes = core.form.prefixErrorRes,
             prefixes = core.prefixes,
+            whitelistedCallers = core.whitelistedCallers,
+            whitelistFormEntryType = core.whitelistForm.entryType,
+            whitelistFormName = core.whitelistForm.nameInput,
+            whitelistFormNumber = core.whitelistForm.numberInput,
+            whitelistFormNotes = core.whitelistForm.notesInput,
+            whitelistFormError = core.whitelistForm.errorMessage,
             blockedCallLogs = core.callLogs,
             callRecordings = rec.recordings,
             summarizingRecordingIds = rec.summarizingIds,
@@ -474,6 +540,15 @@ class CallGuardViewModel(
             screeningStatus = status,
             batteryOptimizationStatus = phone.batteryOptimizationStatus,
             dialerInput = phone.dialerInput,
+            dialerSearchedContacts = if (phone.dialerInput.isBlank()) {
+                emptyList()
+            } else {
+                mergeUniqueContacts(
+                    primary = phone.dialerSearchedContacts,
+                    secondary = phone.deviceContacts
+                )
+            },
+            isSearchingDialerContacts = phone.isSearchingDialerContacts,
             deviceContacts = phone.deviceContacts,
             searchedContacts = mergedSearchContacts,
             isSearchingContacts = phone.isSearchingContacts,
@@ -537,6 +612,7 @@ class CallGuardViewModel(
             it.copy(
                 selectedTab = tab,
                 isBlockedListScreenOpen = if (tab != CallGuardTab.SHIELD) false else it.isBlockedListScreenOpen,
+                isWhitelistScreenOpen = if (tab != CallGuardTab.SHIELD) false else it.isWhitelistScreenOpen,
                 isCallRecordingsScreenOpen = if (tab != CallGuardTab.SHIELD) false else it.isCallRecordingsScreenOpen,
                 selectedContactDetail = if (tab != CallGuardTab.HOME) null else it.selectedContactDetail
             )
@@ -651,6 +727,7 @@ class CallGuardViewModel(
             it.copy(
                 selectedTab = CallGuardTab.SHIELD,
                 isBlockedListScreenOpen = true,
+                isWhitelistScreenOpen = false,
                 isCallRecordingsScreenOpen = false
             )
         }
@@ -660,11 +737,29 @@ class CallGuardViewModel(
         phoneUiState.update { it.copy(isBlockedListScreenOpen = false) }
     }
 
+    fun openWhitelistScreen() {
+        recordingPlayer.stop()
+        phoneUiState.update {
+            it.copy(
+                selectedTab = CallGuardTab.SHIELD,
+                isBlockedListScreenOpen = false,
+                isWhitelistScreenOpen = true,
+                isCallRecordingsScreenOpen = false
+            )
+        }
+        refreshDeviceContacts()
+    }
+
+    fun closeWhitelistScreen() {
+        phoneUiState.update { it.copy(isWhitelistScreenOpen = false) }
+    }
+
     fun openCallRecordingsScreen() {
         phoneUiState.update {
             it.copy(
                 selectedTab = CallGuardTab.SHIELD,
                 isBlockedListScreenOpen = false,
+                isWhitelistScreenOpen = false,
                 isCallRecordingsScreenOpen = true
             )
         }
@@ -673,6 +768,108 @@ class CallGuardViewModel(
     fun closeCallRecordingsScreen() {
         recordingPlayer.stop()
         phoneUiState.update { it.copy(isCallRecordingsScreenOpen = false) }
+    }
+
+    fun setWhitelistTrustMode(mode: WhitelistTrustMode) {
+        viewModelScope.launch {
+            spamPrefsRepository.setWhitelistTrustMode(mode)
+            _events.emit(CallGuardEvent.WhitelistTrustModeChanged(mode))
+        }
+    }
+
+    fun onWhitelistEntryTypeSelected(entryType: String) {
+        whitelistFormState.update { it.copy(entryType = entryType, errorMessage = null) }
+    }
+
+    fun onWhitelistNameInputChanged(value: String) {
+        whitelistFormState.update { it.copy(nameInput = value.take(60), errorMessage = null) }
+    }
+
+    fun onWhitelistNumberInputChanged(value: String) {
+        val filtered = value.filter { ch ->
+            ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' || ch == '(' || ch == ')'
+        }
+        whitelistFormState.update { it.copy(numberInput = filtered.take(24), errorMessage = null) }
+    }
+
+    fun onWhitelistNotesInputChanged(value: String) {
+        whitelistFormState.update { it.copy(notesInput = value.take(80)) }
+    }
+
+    fun onWhitelistContactPicked(contact: DeviceContactEntry) {
+        whitelistFormState.update {
+            it.copy(
+                entryType = WhitelistEntryType.VERIFIED_CONTACT,
+                nameInput = contact.displayName.take(60),
+                numberInput = contact.phoneNumber.take(24),
+                errorMessage = null
+            )
+        }
+    }
+
+    fun prefillWhitelistFromBlockedCall(log: BlockedCallLogEntity) {
+        val number = log.phoneNumber.trim()
+        val label = log.matchedLabel.trim()
+        whitelistFormState.value = WhitelistFormState(
+            entryType = WhitelistEntryType.VERIFIED_CONTACT,
+            nameInput = "",
+            numberInput = number.take(24),
+            notesInput = if (label.isNotBlank()) "Previously blocked: $label".take(80) else "CLI / campaign update",
+            errorMessage = null
+        )
+        openWhitelistScreen()
+        viewModelScope.launch {
+            _events.emit(CallGuardEvent.WhitelistPrefilled(number.ifBlank { label }))
+        }
+    }
+
+    fun addWhitelistedCaller() {
+        val snapshot = whitelistFormState.value
+        viewModelScope.launch {
+            val result = if (snapshot.entryType == WhitelistEntryType.ATTESTED_BUSINESS) {
+                whitelistRepository.addAttestedBusiness(
+                    businessName = snapshot.nameInput,
+                    notes = snapshot.notesInput
+                )
+            } else {
+                whitelistRepository.addVerifiedContact(
+                    displayName = snapshot.nameInput,
+                    phoneNumber = snapshot.numberInput,
+                    notes = snapshot.notesInput
+                )
+            }
+            when (result) {
+                is AddWhitelistResult.Added -> {
+                    whitelistFormState.value = WhitelistFormState(entryType = snapshot.entryType)
+                    _events.emit(CallGuardEvent.WhitelistAdded(result.entity.displayName))
+                }
+                is AddWhitelistResult.Duplicate -> {
+                    _events.emit(CallGuardEvent.WhitelistDuplicate(result.existing.displayName))
+                }
+                is AddWhitelistResult.Invalid -> {
+                    whitelistFormState.update { it.copy(errorMessage = result.reason) }
+                }
+            }
+        }
+    }
+
+    fun toggleWhitelistEntryActive(entity: WhitelistedCallerEntity, isActive: Boolean) {
+        viewModelScope.launch {
+            whitelistRepository.setActive(entity, isActive)
+        }
+    }
+
+    fun deleteWhitelistEntry(entity: WhitelistedCallerEntity) {
+        viewModelScope.launch {
+            whitelistRepository.delete(entity)
+            _events.emit(CallGuardEvent.WhitelistDeleted(entity))
+        }
+    }
+
+    fun undoDeleteWhitelistEntry(entity: WhitelistedCallerEntity) {
+        viewModelScope.launch {
+            whitelistRepository.reinsert(entity)
+        }
     }
 
     fun onBlockedMatchTypeSelected(matchType: String) {
@@ -889,25 +1086,89 @@ class CallGuardViewModel(
     }
 
     fun onDialerDigitPressed(digit: String) {
+        var updatedInput = ""
         phoneUiState.update { current ->
-            if (current.dialerInput.length >= 20) return@update current
-            current.copy(dialerInput = current.dialerInput + digit)
+            if (current.dialerInput.length >= 20) {
+                updatedInput = current.dialerInput
+                return@update current
+            }
+            updatedInput = current.dialerInput + digit
+            current.copy(dialerInput = updatedInput)
         }
+        scheduleDialerContactSearch(updatedInput)
     }
 
     fun onDialerNumberSelected(number: String) {
-        phoneUiState.update { it.copy(dialerInput = number.trim().take(20)) }
+        val cleaned = number.trim().take(20)
+        phoneUiState.update { it.copy(dialerInput = cleaned) }
+        scheduleDialerContactSearch(cleaned)
     }
 
     fun onDialerBackspace() {
+        var updatedInput = ""
         phoneUiState.update { current ->
-            if (current.dialerInput.isEmpty()) current
-            else current.copy(dialerInput = current.dialerInput.dropLast(1))
+            if (current.dialerInput.isEmpty()) {
+                updatedInput = ""
+                current
+            } else {
+                updatedInput = current.dialerInput.dropLast(1)
+                current.copy(dialerInput = updatedInput)
+            }
         }
+        scheduleDialerContactSearch(updatedInput)
     }
 
     fun onDialerClear() {
-        phoneUiState.update { it.copy(dialerInput = "") }
+        phoneUiState.update {
+            it.copy(
+                dialerInput = "",
+                dialerSearchedContacts = emptyList(),
+                isSearchingDialerContacts = false
+            )
+        }
+        dialerContactSearchJob?.cancel()
+    }
+
+    private fun scheduleDialerContactSearch(rawDialerInput: String) {
+        val cleaned = rawDialerInput.trim()
+        dialerContactSearchJob?.cancel()
+        if (cleaned.isEmpty()) {
+            phoneUiState.update {
+                it.copy(
+                    dialerSearchedContacts = emptyList(),
+                    isSearchingDialerContacts = false
+                )
+            }
+            return
+        }
+
+        val hasContactsPerm = deviceContactsRepository.hasContactsPermission()
+        phoneUiState.update {
+            it.copy(
+                hasContactsPermission = hasContactsPerm,
+                isSearchingDialerContacts = hasContactsPerm
+            )
+        }
+        if (!hasContactsPerm) return
+
+        dialerContactSearchJob = viewModelScope.launch {
+            delay(90L)
+            val fetched = deviceContactsRepository.searchContacts(
+                query = cleaned,
+                limit = 30,
+                includeT9 = true
+            )
+            phoneUiState.update { current ->
+                if (current.dialerInput.trim() != cleaned) {
+                    current
+                } else {
+                    current.copy(
+                        dialerSearchedContacts = fetched,
+                        isSearchingDialerContacts = false
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -915,14 +1176,19 @@ class CallGuardViewModel(
      */
     fun onExternalDialIntent(rawNumber: String?) {
         val cleaned = rawNumber.orEmpty().trim()
+        var finalInput = ""
         phoneUiState.update { current ->
+            finalInput = if (cleaned.isNotEmpty()) cleaned.take(20) else current.dialerInput
             current.copy(
                 selectedTab = CallGuardTab.KEYPAD,
-                dialerInput = if (cleaned.isNotEmpty()) cleaned.take(20) else current.dialerInput
+                dialerInput = finalInput
             )
         }
         refreshDeviceContacts()
         refreshDeviceCallHistory()
+        if (finalInput.isNotEmpty()) {
+            scheduleDialerContactSearch(finalInput)
+        }
     }
 
     fun onContactsSearchChanged(query: String) {
@@ -1042,6 +1308,10 @@ class CallGuardViewModel(
                     deviceContacts = contacts,
                     isLoadingContacts = false
                 )
+            }
+            val currentDialer = phoneUiState.value.dialerInput
+            if (currentDialer.isNotBlank()) {
+                scheduleDialerContactSearch(currentDialer)
             }
         }
     }
@@ -1359,6 +1629,7 @@ class CallGuardViewModel(
 
     class Factory(
         private val prefixRepository: PrefixRepository,
+        private val whitelistRepository: WhitelistRepository,
         private val callLogRepository: BlockedCallLogRepository,
         private val callRecordingRepository: CallRecordingRepository,
         private val onDeviceCallSummarizer: OnDeviceCallSummarizer,
@@ -1375,6 +1646,7 @@ class CallGuardViewModel(
             if (modelClass.isAssignableFrom(CallGuardViewModel::class.java)) {
                 return CallGuardViewModel(
                     prefixRepository = prefixRepository,
+                    whitelistRepository = whitelistRepository,
                     callLogRepository = callLogRepository,
                     callRecordingRepository = callRecordingRepository,
                     onDeviceCallSummarizer = onDeviceCallSummarizer,

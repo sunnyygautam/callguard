@@ -18,9 +18,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         BlockedPrefixEntity::class,
         BlockedCallLogEntity::class,
-        CallRecordingEntity::class
+        CallRecordingEntity::class,
+        WhitelistedCallerEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class CallGuardDatabase : RoomDatabase() {
@@ -30,6 +31,8 @@ abstract class CallGuardDatabase : RoomDatabase() {
     abstract fun blockedCallLogDao(): BlockedCallLogDao
 
     abstract fun callRecordingDao(): CallRecordingDao
+
+    abstract fun whitelistedCallerDao(): WhitelistedCallerDao
 
     companion object {
         private const val DATABASE_NAME = "call_guard_prefixes.db"
@@ -127,6 +130,32 @@ abstract class CallGuardDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Preserves existing data when upgrading from v6 to v7 by creating the
+         * `whitelisted_callers` table and its unique `normalized_key` index.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `whitelisted_callers` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `entry_type` TEXT NOT NULL DEFAULT 'VERIFIED_CONTACT',
+                        `display_name` TEXT NOT NULL,
+                        `match_value` TEXT NOT NULL,
+                        `normalized_key` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL DEFAULT '',
+                        `is_active` INTEGER NOT NULL,
+                        `created_at` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_whitelisted_callers_normalized_key` ON `whitelisted_callers` (`normalized_key`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: CallGuardDatabase? = null
 
@@ -142,7 +171,8 @@ abstract class CallGuardDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .build()
                     .also { db ->

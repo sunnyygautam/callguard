@@ -994,13 +994,28 @@ private fun ContactHistoryEntryRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = formattedTime,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = formattedTime,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (entry.simSlot != null) {
+                    SimSlotBadge(
+                        simSlot = entry.simSlot,
+                        carrierName = entry.simCarrierName,
+                        showCarrierName = true,
+                        modifier = Modifier.testTag("contact_detail_history_sim_${entry.id}")
+                    )
+                }
+            }
             val detailSubtitle = buildString {
                 append(stringResource(typeLabelRes))
                 append(" • ")

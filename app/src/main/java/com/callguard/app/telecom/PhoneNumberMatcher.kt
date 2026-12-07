@@ -105,6 +105,26 @@ object PhoneNumberMatcher {
         }
     }
 
+    /**
+     * Checks whether two raw phone numbers represent the same phone number (matching identical
+     * normalized E.164 strings, identical digits with or without leading '+', or matching trailing
+     * 10-digit subscriber numbers when one side includes a country code).
+     */
+    fun isExactNumberMatch(
+        incomingRawNumber: String?,
+        targetRawNumber: String?
+    ): Boolean {
+        if (incomingRawNumber.isNullOrBlank() || targetRawNumber.isNullOrBlank()) return false
+        val normalizedIncoming = normalize(incomingRawNumber)
+        val normalizedTarget = normalize(targetRawNumber)
+        if (normalizedIncoming.isEmpty() || normalizedTarget.isEmpty()) return false
+        return matchesExactNumber(
+            normalizedIncoming = normalizedIncoming,
+            incomingDigits = normalizedIncoming.removePrefix("+"),
+            ruleNormalized = normalizedTarget
+        )
+    }
+
     private fun matchesExactNumber(
         normalizedIncoming: String,
         incomingDigits: String,

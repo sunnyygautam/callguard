@@ -76,6 +76,30 @@ class DeviceContactsRepository(
         false
     }
 
+    /**
+     * Performs a fast indexed lookup via [ContactsContract.PhoneLookup.CONTENT_FILTER_URI] and
+     * returns the saved contact's display name if [rawNumber] belongs to a stored contact, or
+     * `null` if not saved (or permission is not granted).
+     */
+    suspend fun lookupContactDisplayName(rawNumber: String?): String? = withContext(Dispatchers.IO) {
+        val trimmed = rawNumber.orEmpty().trim()
+        if (trimmed.isEmpty() || !hasContactsPermission()) return@withContext null
+
+        val directMatch = lookupContactIdentity(trimmed)
+        if (directMatch != null) {
+            return@withContext directMatch.displayName.ifBlank { trimmed }
+        }
+
+        val normalized = PhoneNumberMatcher.normalize(trimmed)
+        if (normalized.isNotEmpty() && normalized != trimmed) {
+            val normalizedMatch = lookupContactIdentity(normalized)
+            if (normalizedMatch != null) {
+                return@withContext normalizedMatch.displayName.ifBlank { trimmed }
+            }
+        }
+        null
+    }
+
     private fun lookupPhoneNumberExists(phoneNumber: String): Boolean {
         val lookupUri = Uri.withAppendedPath(
             ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
@@ -102,7 +126,7 @@ class DeviceContactsRepository(
      * Queries phone-bearing contacts sorted alphabetically by display name on [Dispatchers.IO].
      * Deduplicates identical `(displayName, normalizedNumber)` pairs safely.
      */
-    suspend fun fetchContacts(limit: Int = 500): List<DeviceContactEntry> =
+    suspend fun fetchContacts(limit: Int = 2_000): List<DeviceContactEntry> =
         withContext(Dispatchers.IO) {
             if (!hasContactsPermission()) return@withContext emptyList()
 
@@ -168,7 +192,11 @@ class DeviceContactsRepository(
      *    and `Regex.find`) so mid-word and mid-number substrings (e.g. "rcer" in "Alice Mercer"
      *    or "55501" in "+1 (415) 555-0192") are always returned.
      */
-    suspend fun searchContacts(query: String, limit: Int = 50): List<DeviceContactEntry> =
+    suspend fun searchContacts(
+        query: String,
+        limit: Int = 50,
+        includeT9: Boolean = false
+    ): List<DeviceContactEntry> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isEmpty() || !hasContactsPermission()) return@withContext emptyList()
@@ -183,13 +211,15 @@ class DeviceContactsRepository(
             if (normalizedDigits.length >= 2 && normalizedDigits != trimmed && results.size < limit) {
                 queryFilteredContacts(normalizedDigits, limit, results, seenKeys)
             }
+            val withoutTrunkZero = normalizedDigits.trimStart('0')
+            if (withoutTrunkZero.length >= 3 && withoutTrunkZero != normalizedDigits && results.size < limit) {
+                queryFilteredContacts(withoutTrunkZero, limit, results, seenKeys)
+            }
 
-            // Supplement with anywhere-inside-string substring matching via indexOf & Regex.find
-            // (Android's CONTENT_FILTER_URI only matches word prefixes on many OEM providers).
-            // Skip full-table fallback for 1-character queries since indexed filter + in-memory
-            // contacts already cover initial keystrokes without scanning up to 2,000 rows.
+            // Supplement with anywhere-inside-string substring (and optional T9) matching via
+            // indexOf & Regex.find (Android's CONTENT_FILTER_URI only matches word prefixes on many OEMs).
             if (trimmed.length >= 2 && results.size < limit) {
-                queryAnywhereSubstringContacts(trimmed, limit, results, seenKeys)
+                queryAnywhereSubstringContacts(trimmed, limit, includeT9, results, seenKeys)
             }
 
             results
@@ -198,6 +228,7 @@ class DeviceContactsRepository(
     private fun queryAnywhereSubstringContacts(
         query: String,
         limit: Int,
+        includeT9: Boolean,
         results: MutableList<DeviceContactEntry>,
         seenKeys: MutableSet<String>
     ) {
@@ -223,7 +254,7 @@ class DeviceContactsRepository(
                 )
 
                 var scanned = 0
-                val maxScan = 2_000
+                val maxScan = 3_000
                 while (cursor.moveToNext() && results.size < limit && scanned < maxScan) {
                     scanned++
                     val rawNumber = cursor.getString(numberIdx).orEmpty().trim()
@@ -232,7 +263,15 @@ class DeviceContactsRepository(
                     val displayName = cursor.getString(nameIdx)?.trim().orEmpty()
                         .ifBlank { rawNumber }
 
-                    if (!com.callguard.app.ui.SubstringSearchEngine.matchesContact(displayName, rawNumber, query)) {
+                    val matched = com.callguard.app.ui.SubstringSearchEngine.matchesContact(
+                        displayName,
+                        rawNumber,
+                        query
+                    ) || (includeT9 && com.callguard.app.ui.SubstringSearchEngine.findT9NameMatch(
+                        displayName,
+                        query
+                    ).isMatch)
+                    if (!matched) {
                         continue
                     }
 

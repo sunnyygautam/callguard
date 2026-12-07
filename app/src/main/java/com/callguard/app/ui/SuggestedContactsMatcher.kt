@@ -14,6 +14,7 @@ data class KeypadSuggestion(
     val phoneNumber: String,
     val normalizedNumber: String,
     val isFromRecentCall: Boolean,
+    val isSavedContact: Boolean = !isFromRecentCall,
     val nameMatchRanges: List<IntRange> = emptyList(),
     val numberMatchRanges: List<IntRange> = emptyList()
 )
@@ -86,8 +87,9 @@ object SuggestedContactsMatcher {
             val resolvedNameRank = minOf(directNameMatch.rank, t9NameMatch.rank)
 
             if (phoneMatch.isMatch || resolvedNameRanges.isNotEmpty()) {
-                val recencyBonus = if (item.isFromRecentCall) 0 else 4
-                val totalRank = minOf(phoneMatch.rank, resolvedNameRank) + recencyBonus
+                val savedContactBonus = if (item.isSavedContact) 0 else 6
+                val recencyBonus = if (item.isFromRecentCall) 0 else 2
+                val totalRank = minOf(phoneMatch.rank, resolvedNameRank) + savedContactBonus + recencyBonus
                 Triple(
                     item.copy(
                         nameMatchRanges = resolvedNameRanges,
@@ -138,7 +140,8 @@ object SuggestedContactsMatcher {
                     displayName = call.cachedName ?: matchingContactName ?: call.number,
                     phoneNumber = call.number,
                     normalizedNumber = normalized,
-                    isFromRecentCall = true
+                    isFromRecentCall = true,
+                    isSavedContact = matchingContactName != null
                 )
             )
         }
@@ -154,7 +157,8 @@ object SuggestedContactsMatcher {
                     displayName = contact.displayName,
                     phoneNumber = contact.phoneNumber,
                     normalizedNumber = contact.normalizedNumber,
-                    isFromRecentCall = false
+                    isFromRecentCall = false,
+                    isSavedContact = true
                 )
             )
         }

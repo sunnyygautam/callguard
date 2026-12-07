@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.Connection
 import android.telecom.DisconnectCause
 import android.telecom.InCallService
 import android.telecom.TelecomManager
@@ -22,6 +23,7 @@ import com.callguard.app.data.repository.CarrierSpamAction
 import com.callguard.app.data.repository.DeviceContactsRepository
 import com.callguard.app.data.repository.SpamBlockerPreferencesRepository
 import com.callguard.app.data.repository.SpamBlockerSettings
+import com.callguard.app.data.repository.WhitelistRepository
 import com.callguard.app.ml.SpamMlAnalysisService
 import com.callguard.app.ui.incall.InCallActivity
 import kotlinx.coroutines.CoroutineScope
@@ -131,6 +133,11 @@ class CallGuardInCallService : InCallService() {
 
     private val deviceContactsRepository: DeviceContactsRepository by lazy {
         DeviceContactsRepository(applicationContext)
+    }
+
+    private val whitelistRepository: WhitelistRepository by lazy {
+        val db = CallGuardDatabase.getInstance(applicationContext)
+        WhitelistRepository(db.whitelistedCallerDao())
     }
 
     override fun onCallAdded(call: Call) {
@@ -480,9 +487,16 @@ class CallGuardInCallService : InCallService() {
 
                 val disconnectCode = call.details?.disconnectCause?.code
                 if (wasUnansweredIncoming && disconnectCode == DisconnectCause.MISSED) {
-                    val callerLabel = call.details?.callerDisplayName?.takeIf { it.isNotBlank() }
+                    val baseCallerLabel = call.details?.callerDisplayName?.takeIf { it.isNotBlank() }
                         ?: call.details?.handle?.schemeSpecificPart?.takeIf { it.isNotBlank() }
                         ?: "Unknown Caller"
+                    val missedSim = SimSlotResolver.resolveForCall(applicationContext, call.details)
+                        ?: CallSessionManager.activeCallState.value?.simSlotInfo
+                    val callerLabel = if (missedSim != null) {
+                        "$baseCallerLabel (${missedSim.shortLabel})"
+                    } else {
+                        baseCallerLabel
+                    }
                     serviceScope.launch {
                         val settings = prefsRepository.getCurrentSettings()
                         if (settings.notificationsEnabled) {
@@ -527,17 +541,47 @@ class CallGuardInCallService : InCallService() {
         if (!settings.isSpamBlockerEnabled || !settings.blockCarrierReportedSpam) return false
         if (call in carrierSpamHandledCalls) return false
 
-        val rawNumber = call.details?.handle?.schemeSpecificPart
-        val isCallerInContacts = if (!rawNumber.isNullOrBlank()) {
+        val details = call.details
+        val rawNumber = details?.handle?.schemeSpecificPart
+        val isHiddenOrPrivate = details == null ||
+            details.handlePresentation == TelecomManager.PRESENTATION_RESTRICTED ||
+            details.handlePresentation == TelecomManager.PRESENTATION_UNKNOWN ||
+            details.handlePresentation == TelecomManager.PRESENTATION_PAYPHONE ||
+            rawNumber.isNullOrBlank()
+        val isStirShakenFailed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            details?.callerNumberVerificationStatus == Connection.VERIFICATION_STATUS_FAILED
+
+        val matchedContactName = if (!isHiddenOrPrivate && !rawNumber.isNullOrBlank()) {
             withContext(Dispatchers.IO) {
-                deviceContactsRepository.isNumberInContacts(rawNumber)
+                deviceContactsRepository.lookupContactDisplayName(rawNumber)
             }
         } else {
-            false
+            null
+        }
+        val isCallerInContacts = matchedContactName != null
+
+        val activeWhitelist = withContext(Dispatchers.IO) {
+            whitelistRepository.getActiveEntries()
+        }
+        val attestedBusiness = WhitelistMatcher.extractAttestedBusinessIdentity(details)
+        val whitelistedMatch = WhitelistMatcher.findMatchingWhitelistEntry(
+            rawIncomingNumber = rawNumber,
+            isHiddenOrPrivateCaller = isHiddenOrPrivate,
+            isStirShakenVerificationFailed = isStirShakenFailed,
+            activeWhitelistEntries = activeWhitelist,
+            trustMode = settings.whitelistTrustMode,
+            isCallerInContacts = isCallerInContacts,
+            matchedContactName = matchedContactName,
+            attestedBusinessName = attestedBusiness.businessName,
+            isBusinessIdentityNetworkAttested = attestedBusiness.isNetworkAttested
+        )
+        if (whitelistedMatch != null) {
+            Log.i(TAG, "Allowing whitelisted transactional caller '${whitelistedMatch.displayName}'")
+            return false
         }
 
         val report = CarrierSpamDetector.extractFromCallDetails(
-            callDetails = call.details,
+            callDetails = details,
             isCallerInContacts = isCallerInContacts
         )
         if (!report.isCarrierSpam) return false

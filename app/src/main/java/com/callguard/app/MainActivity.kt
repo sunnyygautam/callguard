@@ -17,6 +17,7 @@ import com.callguard.app.data.repository.DeviceCallLogRepository
 import com.callguard.app.data.repository.DeviceContactsRepository
 import com.callguard.app.data.repository.PrefixRepository
 import com.callguard.app.data.repository.SpamBlockerPreferencesRepository
+import com.callguard.app.data.repository.WhitelistRepository
 import com.callguard.app.ml.OnDeviceCallSummarizer
 import com.callguard.app.telecom.BatteryOptimizationHelper
 import com.callguard.app.telecom.CallAudioRecorder
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: CallGuardViewModel by viewModels {
         val database = CallGuardDatabase.getInstance(applicationContext)
         val prefixRepository = PrefixRepository(database.blockedPrefixDao())
+        val whitelistRepository = WhitelistRepository(database.whitelistedCallerDao())
         val blockedCallLogRepository = BlockedCallLogRepository(database.blockedCallLogDao())
         val callRecordingRepository = CallRecordingRepository(
             context = applicationContext,
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
         val spamPrefsRepository = SpamBlockerPreferencesRepository(applicationContext)
         CallGuardViewModel.Factory(
             prefixRepository = prefixRepository,
+            whitelistRepository = whitelistRepository,
             callLogRepository = blockedCallLogRepository,
             callRecordingRepository = callRecordingRepository,
             onDeviceCallSummarizer = OnDeviceCallSummarizer(applicationContext),

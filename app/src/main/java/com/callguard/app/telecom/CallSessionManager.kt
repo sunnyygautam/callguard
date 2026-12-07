@@ -36,6 +36,7 @@ data class ActiveCallUiState(
     val isSpeakerOn: Boolean = false,
     val isRingerSilenced: Boolean = false,
     val carrierSpamLabel: String? = null,
+    val simSlotInfo: SimSlotInfo? = null,
     val isRecording: Boolean = false,
     val recordingStartedAtMillis: Long = 0L,
     val recordingError: String? = null
@@ -301,6 +302,10 @@ object CallSessionManager {
             else -> previous?.connectTimeMillis ?: 0L
         }
 
+        val resolvedSimInfo = serviceRef?.get()?.let { service ->
+            SimSlotResolver.resolveForCall(service.applicationContext, details)
+        } ?: previous?.simSlotInfo
+
         _activeCallState.value = ActiveCallUiState(
             phoneNumber = rawNumber.ifEmpty { "Unknown Caller" },
             callerDisplayName = callerName,
@@ -315,6 +320,7 @@ object CallSessionManager {
                 false
             },
             carrierSpamLabel = previous?.carrierSpamLabel,
+            simSlotInfo = resolvedSimInfo,
             isRecording = previous?.isRecording ?: false,
             recordingStartedAtMillis = previous?.recordingStartedAtMillis ?: 0L,
             recordingError = previous?.recordingError
