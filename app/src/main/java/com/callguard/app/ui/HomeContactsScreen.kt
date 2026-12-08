@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.PhoneDisabled
 import androidx.compose.material.icons.rounded.Refresh
@@ -572,6 +573,7 @@ internal fun HomeContactsScreen(
                 ) { entry ->
                     val mlScore = uiState.callHistoryMlScores[entry.id]
                     val callerCategory = uiState.callHistoryCategories[entry.id]
+                    val carrierTreatment = uiState.callHistoryCarrierTreatments[entry.id]
                     val fallbackTitle = entry.cachedName ?: entry.number.ifBlank {
                         stringResource(R.string.call_unknown_number)
                     }
@@ -580,6 +582,7 @@ internal fun HomeContactsScreen(
                         searchQuery = unifiedSearchQuery,
                         mlAnalysis = mlScore,
                         callerCategory = callerCategory,
+                        carrierTreatment = carrierTreatment,
                         onOpenDetails = { onOpenContactDetailFromCall(entry) },
                         onInspectMlScore = {
                             if (mlScore != null) {
@@ -919,6 +922,7 @@ private fun SwipeableCallLogItem(
     searchQuery: String,
     mlAnalysis: SpamMlAnalysisResult?,
     callerCategory: CallerCategoryResult?,
+    carrierTreatment: TreatedCallBadgeInfo?,
     onOpenDetails: () -> Unit,
     onInspectMlScore: () -> Unit,
     onCallBack: () -> Unit,
@@ -1027,6 +1031,7 @@ private fun SwipeableCallLogItem(
             searchQuery = searchQuery,
             mlAnalysis = mlAnalysis,
             callerCategory = callerCategory,
+            carrierTreatment = carrierTreatment,
             onOpenDetails = onOpenDetails,
             onInspectMlScore = onInspectMlScore,
             onCallBack = onCallBack,
@@ -1041,6 +1046,7 @@ private fun DeviceCallLogRow(
     searchQuery: String,
     mlAnalysis: SpamMlAnalysisResult?,
     callerCategory: CallerCategoryResult?,
+    carrierTreatment: TreatedCallBadgeInfo?,
     onOpenDetails: () -> Unit,
     onInspectMlScore: () -> Unit,
     onCallBack: () -> Unit,
@@ -1197,7 +1203,7 @@ private fun DeviceCallLogRow(
                     )
                 }
 
-                if (mlAnalysis != null || callerCategory != null) {
+                if (carrierTreatment != null || mlAnalysis != null || callerCategory != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1206,6 +1212,12 @@ private fun DeviceCallLogRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (carrierTreatment != null) {
+                            HomeCarrierTreatmentBadge(
+                                treatment = carrierTreatment,
+                                modifier = Modifier.testTag("call_row_carrier_treatment_${entry.id}")
+                            )
+                        }
                         if (callerCategory != null) {
                             CallerCategoryBadge(
                                 categoryResult = callerCategory,
@@ -1257,6 +1269,63 @@ private fun DeviceCallLogRow(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeCarrierTreatmentBadge(
+    treatment: TreatedCallBadgeInfo,
+    modifier: Modifier = Modifier
+) {
+    val isSilenced = treatment.isSilenced
+    val bgColor = if (isSilenced) {
+        ShieldWarningAmber.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.errorContainer
+    }
+    val fgColor = if (isSilenced) {
+        ShieldWarningAmber
+    } else {
+        MaterialTheme.colorScheme.onErrorContainer
+    }
+    val borderColor = if (isSilenced) {
+        ShieldWarningAmber.copy(alpha = 0.48f)
+    } else {
+        MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+    }
+    val icon = if (isSilenced) Icons.Rounded.NotificationsOff else Icons.Rounded.GppBad
+    val text = stringResource(
+        if (isSilenced) {
+            R.string.home_badge_carrier_spam_silenced
+        } else {
+            R.string.home_badge_carrier_spam_blocked
+        }
+    )
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = fgColor,
+                maxLines = 1
+            )
         }
     }
 }

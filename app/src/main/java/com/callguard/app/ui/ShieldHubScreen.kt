@@ -223,6 +223,42 @@ internal fun CompactShieldHubScreen(
                                 .testTag("shield_tile_blocked_history")
                         )
                     }
+
+                    // Compact Carrier Spam Activity bar showing Blocked vs. Silenced counts
+                    OutlinedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        val carrierSub = if (uiState.carrierSpamTotalCount > 0) {
+                            stringResource(
+                                R.string.shield_row_carrier_activity_sub,
+                                uiState.carrierSpamBlockedCount,
+                                uiState.carrierSpamSilencedCount
+                            )
+                        } else {
+                            stringResource(R.string.shield_row_carrier_activity_empty_sub)
+                        }
+                        CompactShieldMenuRow(
+                            icon = Icons.Rounded.GppBad,
+                            iconTint = if (uiState.carrierSpamSilencedCount > 0 && uiState.carrierSpamBlockedCount == 0) {
+                                ShieldWarningAmber
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                            title = stringResource(R.string.shield_row_carrier_activity_title),
+                            subtitle = carrierSub,
+                            trailingBadgeText = if (uiState.carrierSpamTotalCount > 0) {
+                                uiState.carrierSpamTotalCount.toString()
+                            } else {
+                                null
+                            },
+                            trailingBadgeColor = MaterialTheme.colorScheme.error,
+                            onClick = { onOpenDestination(ShieldDestination.CARRIER_SPAM_ACTIVITY) },
+                            modifier = Modifier.testTag("shield_row_carrier_spam_activity")
+                        )
+                    }
                 }
             }
 

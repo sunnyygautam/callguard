@@ -49,6 +49,9 @@ object CallNotificationManager {
     private const val NOTIF_ID_SPAM_BASE = 2000
     private const val NOTIF_ID_MISSED_BASE = 3000
 
+    const val EXTRA_OPEN_DESTINATION = "com.callguard.app.extra.OPEN_DESTINATION"
+    const val DESTINATION_CARRIER_SPAM_ACTIVITY = "carrier_spam_activity"
+
     fun hasNotificationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
@@ -214,12 +217,79 @@ object CallNotificationManager {
     }
 
     /**
-     * Posts a notification informing the user that CallGuard blocked a spam call.
+     * Posts a distinct notification informing the user that CallCalm treated a carrier-reported
+     * spam call (either Blocked or Silenced). Tapping the notification opens CallCalm directly
+     * to the Carrier Spam Activity view in the Shield tab.
+     */
+    fun showCarrierSpamTreatedNotification(
+        context: Context,
+        phoneNumber: String,
+        carrierLabel: String,
+        wasSilenced: Boolean
+    ) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val cleanLabel = carrierLabel.trim().ifEmpty { "Spam Likely" }
+        val openCarrierActivityIntent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(EXTRA_OPEN_DESTINATION, DESTINATION_CARRIER_SPAM_ACTIVITY)
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            if (wasSilenced) 202 else 201,
+            openCarrierActivityIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = context.getString(
+            if (wasSilenced) {
+                R.string.notif_carrier_spam_silenced_title
+            } else {
+                R.string.notif_carrier_spam_blocked_title
+            }
+        )
+        val body = context.getString(
+            if (wasSilenced) {
+                R.string.notif_carrier_spam_silenced_body
+            } else {
+                R.string.notif_carrier_spam_blocked_body
+            },
+            phoneNumber,
+            cleanLabel
+        )
+        val icon = if (wasSilenced) {
+            android.R.drawable.ic_lock_silent_mode
+        } else {
+            android.R.drawable.ic_lock_idle_lock
+        }
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_SPAM_ALERTS)
+            .setSmallIcon(icon)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .build()
+
+        val notifId = NOTIF_ID_SPAM_BASE + ((System.currentTimeMillis() % 900).toInt())
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
+    }
+
+    /**
+     * Posts a notification informing the user that CallCalm blocked or silenced a spam call.
      */
     fun showBlockedSpamNotification(
         context: Context,
         phoneNumber: String,
-        matchedRuleLabel: String
+        matchedRuleLabel: String,
+        wasSilenced: Boolean = false
     ) {
         if (!hasNotificationPermission(context)) return
         ensureChannels(context)
@@ -234,12 +304,21 @@ object CallNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val title = context.getString(
+            if (wasSilenced) R.string.notif_silenced_spam_title else R.string.notif_blocked_spam_title
+        )
+        val body = context.getString(
+            if (wasSilenced) R.string.notif_silenced_spam_body else R.string.notif_blocked_spam_body,
+            phoneNumber,
+            matchedRuleLabel
+        )
+
         val notification = NotificationCompat.Builder(context, CHANNEL_SPAM_ALERTS)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
-            .setContentTitle(context.getString(R.string.notif_blocked_spam_title))
-            .setContentText(
-                context.getString(R.string.notif_blocked_spam_body, phoneNumber, matchedRuleLabel)
+            .setSmallIcon(
+                if (wasSilenced) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_lock_idle_lock
             )
+            .setContentTitle(title)
+            .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)

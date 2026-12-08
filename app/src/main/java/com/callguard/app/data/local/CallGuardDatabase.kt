@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CallRecordingEntity::class,
         WhitelistedCallerEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class CallGuardDatabase : RoomDatabase() {
@@ -156,6 +156,25 @@ abstract class CallGuardDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Preserves all existing logs when upgrading from v7 to v8 by adding explicit
+         * `action_taken` ('BLOCKED' or 'SILENCED') and `carrier_spam_label` columns to
+         * `blocked_call_logs`, and backfilling any legacy silenced entries.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `blocked_call_logs` ADD COLUMN `action_taken` TEXT NOT NULL DEFAULT 'BLOCKED'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `blocked_call_logs` ADD COLUMN `carrier_spam_label` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "UPDATE `blocked_call_logs` SET `action_taken` = 'SILENCED' WHERE `matched_label` LIKE '%(Silenced)%'"
+                )
+            }
+        }
+
         @Volatile
         private var instance: CallGuardDatabase? = null
 
@@ -172,7 +191,8 @@ abstract class CallGuardDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .build()
                     .also { db ->

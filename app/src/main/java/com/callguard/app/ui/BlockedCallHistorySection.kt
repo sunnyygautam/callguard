@@ -3,6 +3,7 @@ package com.callguard.app.ui
 import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,16 +11,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.GppBad
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PhoneDisabled
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +54,7 @@ import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.ml.SpamMlAnalysisService
 import com.callguard.app.ui.theme.PrefixMonoStyle
 import com.callguard.app.ui.theme.ShieldActiveEmerald
+import com.callguard.app.ui.theme.ShieldWarningAmber
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -129,6 +138,84 @@ internal fun BlockedCallHistoryHeader(
 }
 
 @Composable
+internal fun BlockedHistoryFilterRow(
+    selectedFilter: BlockedHistoryFilter,
+    onSelectFilter: (BlockedHistoryFilter) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(
+            selected = selectedFilter == BlockedHistoryFilter.ALL,
+            onClick = { onSelectFilter(BlockedHistoryFilter.ALL) },
+            label = { Text(stringResource(R.string.history_filter_all)) },
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("history_filter_all")
+        )
+        FilterChip(
+            selected = selectedFilter == BlockedHistoryFilter.CARRIER_SPAM,
+            onClick = { onSelectFilter(BlockedHistoryFilter.CARRIER_SPAM) },
+            label = { Text(stringResource(R.string.history_filter_carrier)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.GppBad,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            },
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("history_filter_carrier")
+        )
+        FilterChip(
+            selected = selectedFilter == BlockedHistoryFilter.SILENCED,
+            onClick = { onSelectFilter(BlockedHistoryFilter.SILENCED) },
+            label = { Text(stringResource(R.string.history_filter_silenced)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.NotificationsOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = ShieldWarningAmber.copy(alpha = 0.22f),
+                selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                selectedLeadingIconColor = ShieldWarningAmber
+            ),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("history_filter_silenced")
+        )
+        FilterChip(
+            selected = selectedFilter == BlockedHistoryFilter.BLOCKED,
+            onClick = { onSelectFilter(BlockedHistoryFilter.BLOCKED) },
+            label = { Text(stringResource(R.string.history_filter_blocked)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.Block,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
+                selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer
+            ),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("history_filter_blocked")
+        )
+    }
+}
+
+@Composable
 internal fun BlockedCallLogRow(
     log: BlockedCallLogEntity,
     onDelete: () -> Unit,
@@ -175,6 +262,18 @@ internal fun BlockedCallLogRow(
         )
     }
 
+    val isSilenced = log.isSilenced
+    val avatarBg = if (isSilenced) {
+        ShieldWarningAmber.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.errorContainer
+    }
+    val avatarTint = if (isSilenced) {
+        ShieldWarningAmber
+    } else {
+        MaterialTheme.colorScheme.error
+    }
+
     OutlinedCard(
         modifier = modifier
             .fillMaxWidth()
@@ -183,7 +282,14 @@ internal fun BlockedCallLogRow(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isSilenced) {
+                ShieldWarningAmber.copy(alpha = 0.38f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        )
     ) {
         Row(
             modifier = Modifier
@@ -196,13 +302,17 @@ internal fun BlockedCallLogRow(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.errorContainer),
+                    .background(avatarBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PhoneDisabled,
+                    imageVector = if (isSilenced) {
+                        Icons.Rounded.NotificationsOff
+                    } else {
+                        Icons.Rounded.PhoneDisabled
+                    },
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
+                    tint = avatarTint,
                     modifier = Modifier.size(21.dp)
                 )
             }
@@ -220,9 +330,15 @@ internal fun BlockedCallLogRow(
                 )
 
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    CallTreatmentActionBadge(
+                        isSilenced = isSilenced,
+                        modifier = Modifier.testTag("blocked_call_action_badge_${log.id}")
+                    )
+
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
@@ -243,9 +359,14 @@ internal fun BlockedCallLogRow(
                     )
                 }
 
-                if (log.matchedLabel.isNotBlank()) {
+                val detailCaption = if (log.isCarrierReportedSpam) {
+                    log.effectiveCarrierLabel
+                } else {
+                    log.matchedLabel
+                }
+                if (detailCaption.isNotBlank()) {
                     Text(
-                        text = log.matchedLabel,
+                        text = detailCaption,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -296,6 +417,7 @@ internal fun BlockedCallLogRow(
 
 @Composable
 internal fun EmptyBlockedHistoryCard(
+    isFilteredEmpty: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     OutlinedCard(
@@ -330,12 +452,16 @@ internal fun EmptyBlockedHistoryCard(
                 )
             }
             Text(
-                text = stringResource(R.string.empty_history_title),
+                text = stringResource(
+                    if (isFilteredEmpty) R.string.history_filter_empty_title else R.string.empty_history_title
+                ),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = stringResource(R.string.empty_history_body),
+                text = stringResource(
+                    if (isFilteredEmpty) R.string.history_filter_empty_body else R.string.empty_history_body
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

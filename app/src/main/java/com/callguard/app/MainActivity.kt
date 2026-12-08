@@ -84,7 +84,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDialIntent(intent: Intent?) {
-        val action = intent?.action ?: return
+        if (intent == null) return
+        val destination = intent.getStringExtra(CallNotificationManager.EXTRA_OPEN_DESTINATION)
+        if (destination == CallNotificationManager.DESTINATION_CARRIER_SPAM_ACTIVITY) {
+            viewModel.openCarrierSpamActivity()
+            intent.removeExtra(CallNotificationManager.EXTRA_OPEN_DESTINATION)
+            return
+        }
+        val action = intent.action ?: return
         if (action == Intent.ACTION_DIAL || action == Intent.ACTION_VIEW) {
             val telNumber = intent.data?.schemeSpecificPart
             viewModel.onExternalDialIntent(telNumber)

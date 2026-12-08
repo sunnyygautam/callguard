@@ -15,8 +15,10 @@ import android.telecom.InCallService
 import android.telecom.TelecomManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.data.local.CallGuardDatabase
 import com.callguard.app.data.local.CallRecordingEntity
+import com.callguard.app.data.local.CallScreeningActionType
 import com.callguard.app.data.repository.BlockedCallLogRepository
 import com.callguard.app.data.repository.CallRecordingRepository
 import com.callguard.app.data.repository.CarrierSpamAction
@@ -628,6 +630,16 @@ class CallGuardInCallService : InCallService() {
         val shouldSilenceOnly = settings.silenceOnlyMode ||
             settings.carrierSpamAction == CarrierSpamAction.SILENCE
 
+        val mlAnalysis = SpamMlAnalysisService.analyzeNumber(
+            rawNumber = rawNumber,
+            activeManualPrefixes = emptyList(),
+            isHiddenOrPrivate = rawNumber.isNullOrBlank(),
+            isStirShakenFailed = isStirShakenFailed,
+            isKnownContact = false,
+            isCarrierReportedSpam = true,
+            carrierSpamLabel = report.reportedLabel
+        )
+
         if (shouldSilenceOnly) {
             Log.i(TAG, "Silencing carrier-reported spam call (${report.reportedLabel})")
             silenceIncomingRinger()
@@ -636,6 +648,29 @@ class CallGuardInCallService : InCallService() {
                 silenced = true
             )
             syncActiveCallNotification()
+            persistenceScope.launch {
+                runCatching {
+                    val logged = blockedCallLogRepository.logBlockedCall(
+                        incomingRawNumber = rawNumber,
+                        matchedPrefix = BlockedCallLogEntity.CARRIER_SPAM_PREFIX_KEY,
+                        reasonLabel = "${report.reportedLabel} (Silenced)",
+                        spamProbability = mlAnalysis.probabilityPercent,
+                        mlReason = mlAnalysis.topReason,
+                        actionTaken = CallScreeningActionType.SILENCED,
+                        carrierSpamLabel = report.reportedLabel
+                    )
+                    if (settings.notificationsEnabled) {
+                        CallNotificationManager.showCarrierSpamTreatedNotification(
+                            context = applicationContext,
+                            phoneNumber = logged.phoneNumber,
+                            carrierLabel = report.reportedLabel,
+                            wasSilenced = true
+                        )
+                    }
+                }.onFailure { err ->
+                    Log.e(TAG, "Failed to log silenced carrier spam call into Room", err)
+                }
+            }
             return false
         }
 
@@ -648,29 +683,23 @@ class CallGuardInCallService : InCallService() {
             call.reject(false, null)
         }
 
-        val mlAnalysis = SpamMlAnalysisService.analyzeNumber(
-            rawNumber = rawNumber,
-            activeManualPrefixes = emptyList(),
-            isHiddenOrPrivate = rawNumber.isNullOrBlank(),
-            isStirShakenFailed = false,
-            isKnownContact = false,
-            isCarrierReportedSpam = true,
-            carrierSpamLabel = report.reportedLabel
-        )
         persistenceScope.launch {
             runCatching {
                 val logged = blockedCallLogRepository.logBlockedCall(
                     incomingRawNumber = rawNumber,
-                    matchedPrefix = "Carrier Spam",
-                    reasonLabel = "Carrier reported: ${report.reportedLabel}",
+                    matchedPrefix = BlockedCallLogEntity.CARRIER_SPAM_PREFIX_KEY,
+                    reasonLabel = report.reportedLabel,
                     spamProbability = mlAnalysis.probabilityPercent,
-                    mlReason = mlAnalysis.topReason
+                    mlReason = mlAnalysis.topReason,
+                    actionTaken = CallScreeningActionType.BLOCKED,
+                    carrierSpamLabel = report.reportedLabel
                 )
                 if (settings.notificationsEnabled) {
-                    CallNotificationManager.showBlockedSpamNotification(
+                    CallNotificationManager.showCarrierSpamTreatedNotification(
                         context = applicationContext,
                         phoneNumber = logged.phoneNumber,
-                        matchedRuleLabel = "Carrier Spam (${report.reportedLabel} • ${mlAnalysis.probabilityPercent}% Spam)"
+                        carrierLabel = report.reportedLabel,
+                        wasSilenced = false
                     )
                 }
             }.onFailure { err ->

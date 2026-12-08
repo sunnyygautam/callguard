@@ -855,6 +855,21 @@ fun CallGuardScreen(
                                 }
                             }
 
+                            ShieldDestination.CARRIER_SPAM_ACTIVITY -> {
+                                CarrierSpamActivityScreen(
+                                    uiState = uiState,
+                                    onBack = viewModel::closeShieldDestination,
+                                    onSelectFilter = viewModel::onCarrierSpamActivityFilterSelected,
+                                    onOpenSpamSettings = {
+                                        viewModel.openShieldDestination(ShieldDestination.SPAM_PROTECTION)
+                                    },
+                                    onTrustCaller = viewModel::prefillWhitelistFromBlockedCall,
+                                    onBlockPermanently = viewModel::blockNumberPermanentlyFromCarrierLog,
+                                    onDeleteLog = viewModel::deleteBlockedCall,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+
                             ShieldDestination.BLOCKED_LIST -> {
                                 BlockedListScreen(
                                     uiState = uiState,
@@ -888,6 +903,15 @@ fun CallGuardScreen(
                             }
 
                             ShieldDestination.BLOCKED_HISTORY -> {
+                                val filteredHistoryLogs = remember(
+                                    uiState.blockedCallLogs,
+                                    uiState.blockedHistoryFilter
+                                ) {
+                                    CarrierSpamCallMatcher.filterBlockedHistoryLogs(
+                                        allLogs = uiState.blockedCallLogs,
+                                        filter = uiState.blockedHistoryFilter
+                                    )
+                                }
                                 ShieldSubPageScaffold(
                                     title = stringResource(R.string.shield_subpage_history_title),
                                     subtitle = stringResource(R.string.shield_subpage_history_subtitle),
@@ -909,13 +933,22 @@ fun CallGuardScreen(
                                         )
                                     }
 
-                                    if (uiState.blockedCallLogs.isEmpty()) {
+                                    item(key = "blocked_history_filters") {
+                                        BlockedHistoryFilterRow(
+                                            selectedFilter = uiState.blockedHistoryFilter,
+                                            onSelectFilter = viewModel::onBlockedHistoryFilterSelected
+                                        )
+                                    }
+
+                                    if (filteredHistoryLogs.isEmpty()) {
                                         item(key = "empty_history_state") {
-                                            EmptyBlockedHistoryCard()
+                                            EmptyBlockedHistoryCard(
+                                                isFilteredEmpty = uiState.blockedCallLogs.isNotEmpty()
+                                            )
                                         }
                                     } else {
                                         items(
-                                            items = uiState.blockedCallLogs,
+                                            items = filteredHistoryLogs,
                                             key = { "history_${it.id}" }
                                         ) { blockedLog ->
                                             BlockedCallLogRow(

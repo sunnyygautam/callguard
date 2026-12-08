@@ -6,7 +6,9 @@ import android.telecom.CallScreeningService
 import android.telecom.Connection
 import android.telecom.TelecomManager
 import android.util.Log
+import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.data.local.CallGuardDatabase
+import com.callguard.app.data.local.CallScreeningActionType
 import com.callguard.app.data.repository.BlockedCallLogRepository
 import com.callguard.app.data.repository.DeviceContactsRepository
 import com.callguard.app.data.repository.PrefixRepository
@@ -151,26 +153,46 @@ class PrefixCallScreeningService : CallScreeningService() {
                         // Respond to Android Telecom immediately for minimal latency.
                         respondBlockCall(callDetails, silenceOnly = decision.silenceOnly)
 
-                        // Persist the intercepted call + ML Spam Probability into Room history.
+                        // Persist the intercepted call + actionTaken + carrier label into Room history.
                         try {
+                            val isCarrierSpamDecision = decision.matchedPrefix.equals(
+                                BlockedCallLogEntity.CARRIER_SPAM_PREFIX_KEY,
+                                ignoreCase = true
+                            )
                             val logged = callLogRepository.logBlockedCall(
                                 incomingRawNumber = rawIncomingNumber,
                                 matchedPrefix = decision.matchedPrefix,
                                 reasonLabel = decision.reasonLabel,
                                 spamProbability = mlAnalysis.probabilityPercent,
-                                mlReason = mlAnalysis.topReason
+                                mlReason = mlAnalysis.topReason,
+                                actionTaken = CallScreeningActionType.fromSilenceOnly(decision.silenceOnly),
+                                carrierSpamLabel = if (isCarrierSpamDecision) {
+                                    detectedCarrierLabel.orEmpty()
+                                } else {
+                                    ""
+                                }
                             )
                             if (settings.notificationsEnabled) {
-                                val ruleSummary = if (decision.reasonLabel.isNotBlank()) {
-                                    "${decision.matchedPrefix} (${decision.reasonLabel} • ${mlAnalysis.probabilityPercent}% Spam)"
+                                if (isCarrierSpamDecision) {
+                                    CallNotificationManager.showCarrierSpamTreatedNotification(
+                                        context = applicationContext,
+                                        phoneNumber = logged.phoneNumber,
+                                        carrierLabel = detectedCarrierLabel ?: logged.effectiveCarrierLabel,
+                                        wasSilenced = decision.silenceOnly
+                                    )
                                 } else {
-                                    "${decision.matchedPrefix} (${mlAnalysis.probabilityPercent}% Spam)"
+                                    val ruleSummary = if (decision.reasonLabel.isNotBlank()) {
+                                        "${decision.matchedPrefix} (${decision.reasonLabel} • ${mlAnalysis.probabilityPercent}% Spam)"
+                                    } else {
+                                        "${decision.matchedPrefix} (${mlAnalysis.probabilityPercent}% Spam)"
+                                    }
+                                    CallNotificationManager.showBlockedSpamNotification(
+                                        context = applicationContext,
+                                        phoneNumber = logged.phoneNumber,
+                                        matchedRuleLabel = ruleSummary,
+                                        wasSilenced = decision.silenceOnly
+                                    )
                                 }
-                                CallNotificationManager.showBlockedSpamNotification(
-                                    context = applicationContext,
-                                    phoneNumber = logged.phoneNumber,
-                                    matchedRuleLabel = ruleSummary
-                                )
                             }
                         } catch (logError: Exception) {
                             Log.e(TAG, "Failed to log blocked call into Room history", logError)

@@ -606,4 +606,51 @@
     <string name="shield_subpage_backup_subtitle">Local JSON export &amp; restore</string>
     <string name="shield_subpage_about_title">About CallCalm</string>
     <string name="shield_subpage_about_subtitle">Version details &amp; developer info</string>
+
+    <!-- Carrier-Reported Spam Activity & Treatment Visibility -->
+    <string name="notif_carrier_spam_blocked_title">Carrier Spam Blocked</string>
+    <string name="notif_carrier_spam_blocked_body">%1$s • %2$s was automatically blocked</string>
+    <string name="notif_carrier_spam_silenced_title">Carrier Spam Silenced</string>
+    <string name="notif_carrier_spam_silenced_body">%1$s • %2$s rang silently</string>
+    <string name="notif_silenced_spam_title">Spam Call Silenced</string>
+    <string name="notif_silenced_spam_body">Silenced %1$s • %2$s</string>
+
+    <string name="shield_row_carrier_activity_title">Carrier Spam Activity</string>
+    <string name="shield_row_carrier_activity_sub">%1$d blocked • %2$d silenced</string>
+    <string name="shield_row_carrier_activity_empty_sub">See which carrier-flagged calls were blocked or silenced</string>
+    <string name="shield_subpage_carrier_activity_title">Carrier Spam Activity</string>
+    <string name="shield_subpage_carrier_activity_subtitle">Calls flagged by your carrier and how CallCalm treated them</string>
+
+    <string name="carrier_activity_stat_total">Treated</string>
+    <string name="carrier_activity_stat_blocked">Blocked</string>
+    <string name="carrier_activity_stat_silenced">Silenced</string>
+    <string name="carrier_activity_policy_blocking">Active policy: Blocking carrier spam</string>
+    <string name="carrier_activity_policy_silencing">Active policy: Silencing carrier spam</string>
+    <string name="carrier_activity_policy_paused">Carrier spam protection is paused</string>
+    <string name="carrier_activity_policy_adjust">Change</string>
+
+    <string name="carrier_activity_filter_all">All (%1$d)</string>
+    <string name="carrier_activity_filter_silenced">Silenced (%1$d)</string>
+    <string name="carrier_activity_filter_blocked">Blocked (%1$d)</string>
+
+    <string name="history_filter_all">All</string>
+    <string name="history_filter_carrier">Carrier Spam</string>
+    <string name="history_filter_blocked">Blocked</string>
+    <string name="history_filter_silenced">Silenced</string>
+
+    <string name="treatment_badge_blocked">Blocked</string>
+    <string name="treatment_badge_silenced">Silenced</string>
+    <string name="carrier_activity_action_trust">Trust</string>
+    <string name="carrier_activity_action_block_perm">Block Permanently</string>
+    <string name="carrier_activity_cd_block_perm">Permanently block %1$s</string>
+
+    <string name="carrier_activity_empty_title">No carrier spam calls yet</string>
+    <string name="carrier_activity_empty_body">When your mobile carrier flags an incoming call as Spam Likely, Scam Likely, or Fraud Risk, it will appear here showing whether it was silenced or blocked.</string>
+    <string name="carrier_activity_filter_empty_title">No matching calls</string>
+    <string name="carrier_activity_filter_empty_body">No carrier-reported spam calls match the selected filter.</string>
+    <string name="history_filter_empty_title">No matching screened calls</string>
+    <string name="history_filter_empty_body">Try switching filters to view all blocked and silenced calls.</string>
+
+    <string name="home_badge_carrier_spam_silenced">Carrier Spam • Silenced</string>
+    <string name="home_badge_carrier_spam_blocked">Carrier Spam • Blocked</string>
 </resources>

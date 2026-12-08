@@ -3,6 +3,7 @@ package com.callguard.app.data.backup
 import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.data.local.BlockedMatchType
 import com.callguard.app.data.local.BlockedPrefixEntity
+import com.callguard.app.data.local.CallScreeningActionType
 import com.callguard.app.data.repository.CarrierSpamAction
 import com.callguard.app.data.repository.DeviceContactEntry
 import com.callguard.app.data.repository.SpamBlockerSettings
@@ -143,7 +144,9 @@ object BackupJsonSerializer {
                 append("      \"blockedAtMillis\": ").append(log.blockedAt).append(",\n")
                 append("      \"blockedAtIso\": ").append(quote(formatIsoUtc(log.blockedAt))).append(",\n")
                 append("      \"spamProbability\": ").append(log.spamProbability).append(",\n")
-                append("      \"mlReason\": ").append(quote(log.mlReason)).append("\n")
+                append("      \"mlReason\": ").append(quote(log.mlReason)).append(",\n")
+                append("      \"actionTaken\": ").append(quote(log.actionTaken)).append(",\n")
+                append("      \"carrierSpamLabel\": ").append(quote(log.carrierSpamLabel)).append("\n")
                 append("    }")
                 if (index < payload.blockedCallHistory.lastIndex) append(",")
                 append("\n")
@@ -242,15 +245,23 @@ object BackupJsonSerializer {
             val phone = obj.stringOrDefault("phoneNumber", "")
             val normalized = obj.stringOrDefault("normalizedNumber", phone)
             if (phone.isBlank() && normalized.isBlank()) return@mapNotNull null
+            val matchedLabel = obj.stringOrDefault("matchedLabel", "")
+            val defaultAction = if (matchedLabel.contains("(Silenced)", ignoreCase = true)) {
+                CallScreeningActionType.SILENCED
+            } else {
+                CallScreeningActionType.BLOCKED
+            }
             BlockedCallLogEntity(
                 id = obj.longOrDefault("id", 0L),
                 phoneNumber = phone.ifBlank { normalized },
                 normalizedNumber = normalized.ifBlank { phone },
                 matchedPrefix = obj.stringOrDefault("matchedPrefix", ""),
-                matchedLabel = obj.stringOrDefault("matchedLabel", ""),
+                matchedLabel = matchedLabel,
                 blockedAt = obj.longOrDefault("blockedAtMillis", System.currentTimeMillis()),
                 spamProbability = obj.intOrDefault("spamProbability", 0),
-                mlReason = obj.stringOrDefault("mlReason", "")
+                mlReason = obj.stringOrDefault("mlReason", ""),
+                actionTaken = obj.stringOrDefault("actionTaken", defaultAction),
+                carrierSpamLabel = obj.stringOrDefault("carrierSpamLabel", "")
             )
         }
 

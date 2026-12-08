@@ -6,11 +6,22 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * Room entity logging each incoming call that was automatically intercepted and blocked
- * by [com.callguard.app.telecom.PrefixCallScreeningService].
+ * Screening treatment applied to an intercepted incoming call.
+ */
+object CallScreeningActionType {
+    const val BLOCKED = "BLOCKED"
+    const val SILENCED = "SILENCED"
+
+    fun fromSilenceOnly(silenceOnly: Boolean): String = if (silenceOnly) SILENCED else BLOCKED
+}
+
+/**
+ * Room entity logging each incoming call that was automatically intercepted (blocked or silenced)
+ * by [com.callguard.app.telecom.PrefixCallScreeningService] or
+ * [com.callguard.app.telecom.CallGuardInCallService].
  *
- * Stores a snapshot of the matched prefix and label so historical records remain intact
- * even if the user later edits or deletes the corresponding prefix rule.
+ * Stores a snapshot of the matched rule, treatment action, carrier-reported spam label, and ML
+ * score so historical records remain intact even if the user later edits or deletes rules.
  */
 @Entity(
     tableName = "blocked_call_logs",
@@ -28,15 +39,15 @@ data class BlockedCallLogEntity(
     @ColumnInfo(name = "normalized_number")
     val normalizedNumber: String,
 
-    /** The prefix rule string that triggered the block (e.g., "+91140"). */
+    /** The prefix rule or category that triggered screening (e.g., "+91140", "Carrier Spam"). */
     @ColumnInfo(name = "matched_prefix")
     val matchedPrefix: String,
 
-    /** Snapshot of the rule's label/reason at the time the call was blocked. */
+    /** Snapshot of the rule's label/reason at the time the call was treated. */
     @ColumnInfo(name = "matched_label")
     val matchedLabel: String = "",
 
-    /** Epoch timestamp (ms) when the call was rejected. */
+    /** Epoch timestamp (ms) when the call was intercepted. */
     @ColumnInfo(name = "blocked_at")
     val blockedAt: Long = System.currentTimeMillis(),
 
@@ -46,5 +57,46 @@ data class BlockedCallLogEntity(
 
     /** Concise primary ML analysis factor explaining the spam probability score. */
     @ColumnInfo(name = "ml_reason", defaultValue = "''")
-    val mlReason: String = ""
-)
+    val mlReason: String = "",
+
+    /** Treatment applied to the call: [CallScreeningActionType.BLOCKED] or [CallScreeningActionType.SILENCED]. */
+    @ColumnInfo(name = "action_taken", defaultValue = "'BLOCKED'")
+    val actionTaken: String = CallScreeningActionType.BLOCKED,
+
+    /** Exact carrier-supplied spam/scam label when flagged by the mobile carrier (e.g. "Spam Likely"). */
+    @ColumnInfo(name = "carrier_spam_label", defaultValue = "''")
+    val carrierSpamLabel: String = ""
+) {
+    /** True when the call was silenced rather than actively rejected/hung up. */
+    val isSilenced: Boolean
+        get() = actionTaken.equals(CallScreeningActionType.SILENCED, ignoreCase = true) ||
+            matchedLabel.contains("(Silenced)", ignoreCase = true)
+
+    /** True when the call was actively rejected/blocked. */
+    val isBlocked: Boolean
+        get() = !isSilenced
+
+    /** True when this record originated from the Carrier-Reported Spam protection layer. */
+    val isCarrierReportedSpam: Boolean
+        get() = matchedPrefix.equals(CARRIER_SPAM_PREFIX_KEY, ignoreCase = true) ||
+            carrierSpamLabel.isNotBlank()
+
+    /**
+     * Clean human-readable carrier spam label (e.g. "Spam Likely", "Scam Likely"), falling back
+     * gracefully for legacy records stored before [carrierSpamLabel] existed.
+     */
+    val effectiveCarrierLabel: String
+        get() {
+            val explicit = carrierSpamLabel.trim()
+            if (explicit.isNotEmpty()) return explicit
+            val cleanedFromReason = matchedLabel
+                .replace("Carrier reported:", "", ignoreCase = true)
+                .replace("(Silenced)", "", ignoreCase = true)
+                .trim()
+            return cleanedFromReason.ifEmpty { "Carrier Reported Spam" }
+        }
+
+    companion object {
+        const val CARRIER_SPAM_PREFIX_KEY = "Carrier Spam"
+    }
+}

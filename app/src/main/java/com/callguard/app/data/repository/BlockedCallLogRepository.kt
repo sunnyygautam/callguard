@@ -3,6 +3,7 @@ package com.callguard.app.data.repository
 import com.callguard.app.data.local.BlockedCallLogDao
 import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.data.local.BlockedPrefixEntity
+import com.callguard.app.data.local.CallScreeningActionType
 import com.callguard.app.telecom.PhoneNumberMatcher
 import kotlinx.coroutines.flow.Flow
 
@@ -13,11 +14,11 @@ import kotlinx.coroutines.flow.Flow
 class BlockedCallLogRepository(
     private val blockedCallLogDao: BlockedCallLogDao
 ) {
-    /** Reactive stream of blocked calls ordered newest first. */
+    /** Reactive stream of blocked/silenced calls ordered newest first. */
     val allBlockedCalls: Flow<List<BlockedCallLogEntity>> =
         blockedCallLogDao.observeAllBlockedCalls()
 
-    /** Returns a fresh full snapshot of all blocked calls ordered newest first. */
+    /** Returns a fresh full snapshot of all blocked/silenced calls ordered newest first. */
     suspend fun getAllBlockedCallsSnapshot(): List<BlockedCallLogEntity> =
         blockedCallLogDao.getAllBlockedCalls()
 
@@ -36,8 +37,9 @@ class BlockedCallLogRepository(
     )
 
     /**
-     * Records a blocked incoming call with an explicit matched prefix/category, reason label,
-     * and on-device ML spam probability score.
+     * Records a blocked or silenced incoming call with an explicit matched prefix/category,
+     * reason label, treatment action ([CallScreeningActionType.BLOCKED] or
+     * [CallScreeningActionType.SILENCED]), carrier spam label, and ML spam probability score.
      */
     suspend fun logBlockedCall(
         incomingRawNumber: String?,
@@ -45,7 +47,9 @@ class BlockedCallLogRepository(
         reasonLabel: String,
         blockedAt: Long = System.currentTimeMillis(),
         spamProbability: Int = -1,
-        mlReason: String = ""
+        mlReason: String = "",
+        actionTaken: String = CallScreeningActionType.BLOCKED,
+        carrierSpamLabel: String = ""
     ): BlockedCallLogEntity {
         val rawTrimmed = incomingRawNumber.orEmpty().trim()
         val normalized = PhoneNumberMatcher.normalize(rawTrimmed)
@@ -61,7 +65,9 @@ class BlockedCallLogRepository(
             matchedLabel = reasonLabel,
             blockedAt = blockedAt,
             spamProbability = spamProbability,
-            mlReason = mlReason
+            mlReason = mlReason,
+            actionTaken = actionTaken,
+            carrierSpamLabel = carrierSpamLabel.trim()
         )
         val id = blockedCallLogDao.insertBlockedCall(entry)
         return entry.copy(id = id)
