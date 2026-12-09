@@ -487,10 +487,58 @@
     <!-- About & Developer Credits -->
     <string name="about_section_title">About CallCalm</string>
     <string name="about_app_icon_cd">CallCalm app icon</string>
-    <string name="about_version_label">Version</string>
+    <string name="about_version_label">Current Version</string>
     <string name="about_version_value">v%1$s (Build %2$d)</string>
+    <string name="about_total_versions_label">Committed Versions</string>
+    <string name="about_total_versions_value">%1$d Versions (%2$s – %3$s)</string>
+    <string name="about_total_versions_pill">%1$d versions</string>
     <string name="about_developed_by_label">Developed by</string>
     <string name="about_developer_value">Sunny Kumar</string>
+
+    <!-- Version History & Release Notes -->
+    <string name="about_changelog_title">Version History</string>
+    <string name="about_changelog_subtitle">Committed releases with fixes and amendments</string>
+    <string name="about_changelog_expand_all">Expand all</string>
+    <string name="about_changelog_collapse_all">Collapse all</string>
+    <string name="about_changelog_latest_badge">Latest</string>
+    <string name="about_changelog_build_label">Build %1$d</string>
+    <string name="about_changelog_stats_summary">%1$d fixes • %2$d amendments • %3$d features</string>
+    <string name="about_change_tag_fix">Fix</string>
+    <string name="about_change_tag_amendment">Amendment</string>
+    <string name="about_change_tag_feature">New</string>
+    <string name="about_changelog_toggle_cd">Toggle details for version %1$s</string>
+
+    <string name="release_v1_7_title">New App Icon &amp; Version History</string>
+    <string name="release_v1_7_change_1">Updated launcher, adaptive, round, and in-app icons to the new cyan-blue handset artwork.</string>
+    <string name="release_v1_7_change_2">Added committed Version History in About CallCalm showing total version count alongside fixes and amendments.</string>
+
+    <string name="release_v1_6_title">Carrier Spam Activity &amp; Status Alerts</string>
+    <string name="release_v1_6_change_1">Added Carrier Spam Activity screen in Shield with Blocked/Silenced stats, filters, and quick Trust or Block Permanently actions.</string>
+    <string name="release_v1_6_change_2">Added Blocked/Silenced badges and filter chips in Blocked History, inline badges on Home calls, and distinct post-call alerts.</string>
+    <string name="release_v1_6_change_3">Upgraded local Room schema to v8 and extended JSON backup to preserve treatment action and carrier spam labels.</string>
+
+    <string name="release_v1_5_title">Carrier-Reported Spam Silent Mode Fix</string>
+    <string name="release_v1_5_change_1">Fixed an issue where enabling Silent mode for Carrier-Reported Spam caused normal incoming calls to ring silently.</string>
+    <string name="release_v1_5_change_2">Filtered out benign carrier/OEM Telecom metadata extras and removed pre-ring sticky volume/ringer silence triggers.</string>
+
+    <string name="release_v1_4_title">Compact Shield Hub Redesign</string>
+    <string name="release_v1_4_change_1">Reorganized the Shield tab into a compact hub with focused drill-down screens for Spam Protection, Rules, History, Tools, Backup, and About.</string>
+
+    <string name="release_v1_3_title">Trusted Callers Whitelist &amp; Keypad Fix</string>
+    <string name="release_v1_3_change_1">Added Trusted Callers Whitelist supporting Verified Contacts Only and Carrier-Attested Business Identity (STIR/SHAKEN) after CLI or campaign changes.</string>
+    <string name="release_v1_3_change_2">Fixed the Keypad number display box height and font scaling so it stays steady while entering long phone numbers.</string>
+
+    <string name="release_v1_2_title">CallCalm Rebrand, Dual-SIM &amp; Dialer Search</string>
+    <string name="release_v1_2_change_1">Rebranded launcher name to CallCalm and Play Store title to CallCalm: Guard &amp; Block Calls with custom branding and About section.</string>
+    <string name="release_v1_2_change_2">Added SIM 1 / SIM 2 slot indicators across incoming calls, active call screen, and recent call history.</string>
+    <string name="release_v1_2_change_3">Enabled live stored-contact suggestion matching while dialing numbers on the Keypad.</string>
+
+    <string name="release_v1_1_title">Call Recording, Backup &amp; Package Hardening</string>
+    <string name="release_v1_1_change_1">Added local .m4a call recording, on-device conversation summaries, Volume/Power call controls, and JSON backup &amp; restore.</string>
+    <string name="release_v1_1_change_2">Migrated application ID to com.callguard.app and updated documentation with call-recording disclaimer and AI Studio attribution.</string>
+
+    <string name="release_v1_0_title">Initial Smart Dialer &amp; Call Screening Launch</string>
+    <string name="release_v1_0_change_1">Built offline-first Material You dialer with Home call history, Contacts, Keypad, custom lockscreen In-Call UI, prefix/exact blocking, DND, STIR/SHAKEN, and 7-day blocked insights.</string>
 
     <!-- Transactional Caller Whitelist -->
     <string name="whitelist_nav_title">Trusted Callers Whitelist</string>
@@ -605,7 +653,7 @@
     <string name="shield_subpage_backup_title">Backup &amp; Restore</string>
     <string name="shield_subpage_backup_subtitle">Local JSON export &amp; restore</string>
     <string name="shield_subpage_about_title">About CallCalm</string>
-    <string name="shield_subpage_about_subtitle">Version details &amp; developer info</string>
+    <string name="shield_subpage_about_subtitle">Version history, fixes &amp; developer info</string>
 
     <!-- Carrier-Reported Spam Activity & Treatment Visibility -->
     <string name="notif_carrier_spam_blocked_title">Carrier Spam Blocked</string>

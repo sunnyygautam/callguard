@@ -1181,6 +1181,9 @@ fun CallGuardScreen(
                                     item(key = "about_app_card") {
                                         AboutAppCard()
                                     }
+                                    item(key = "about_version_history") {
+                                        AboutVersionHistorySection()
+                                    }
                                 }
                             }
                         }

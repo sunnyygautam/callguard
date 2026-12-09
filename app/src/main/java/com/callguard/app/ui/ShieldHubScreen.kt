@@ -355,6 +355,11 @@ internal fun CompactShieldHubScreen(
                                     BuildConfig.VERSION_NAME,
                                     stringResource(R.string.about_developer_value)
                                 ),
+                                trailingBadgeText = stringResource(
+                                    R.string.about_total_versions_pill,
+                                    AppReleaseCatalog.totalVersions
+                                ),
+                                trailingBadgeColor = MaterialTheme.colorScheme.primary,
                                 onClick = { onOpenDestination(ShieldDestination.ABOUT) },
                                 modifier = Modifier.testTag("shield_row_about")
                             )
