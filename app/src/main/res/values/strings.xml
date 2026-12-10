@@ -224,6 +224,9 @@
     <string name="keypad_suggested_searching">Searching stored contacts…</string>
     <string name="keypad_suggested_permission_prompt">Allow Contacts access to display matching stored contacts while dialing.</string>
     <string name="keypad_suggested_allow_contacts">Allow Contacts</string>
+    <string name="keypad_all_contacts_header">All contacts</string>
+    <string name="keypad_contact_mobile_label">Mobile</string>
+    <string name="keypad_contact_recent_label">Recent</string>
     <string name="keypad_suggested_empty_idle">Dial a number to search stored contacts, or pick from recent callers.</string>
     <string name="keypad_suggested_empty_query">No stored contact or recent call matches \"%1$s\".</string>
 

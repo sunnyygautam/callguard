@@ -67,3 +67,34 @@ val BannerNavyDeep = Color(0xFF091B30)
 val BannerNavyMid = Color(0xFF0E2A47)
 val ShieldActiveEmerald = Color(0xFF14B8A6)
 val ShieldWarningAmber = Color(0xFFF59E0B)
+val DialerCallGreen = Color(0xFF1F9D47)
+
+// Surface Container hierarchy for fallback color schemes (API < 31)
+val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
+val LightSurfaceContainerLow = Color(0xFFF3F4F6)
+val LightSurfaceContainer = Color(0xFFECEFF3)
+val LightSurfaceContainerHigh = Color(0xFFE3E8EE)
+
+val DarkSurfaceContainerLowest = Color(0xFF0C1524)
+val DarkSurfaceContainerLow = Color(0xFF111C2F)
+val DarkSurfaceContainer = Color(0xFF17243B)
+val DarkSurfaceContainerHigh = Color(0xFF20304C)
+
+// Contact Avatar Pastel Pairs (Light & Dark)
+val AvatarPastelLightPairs: List<Pair<Color, Color>> = listOf(
+    Color(0xFFF9B8D0) to Color(0xFF5D1333), // Soft Pink
+    Color(0xFFF5CC59) to Color(0xFF4A3500), // Warm Amber
+    Color(0xFFB3E5FC) to Color(0xFF00364D), // Sky Blue
+    Color(0xFFB9F0C8) to Color(0xFF0A3D1D), // Soft Mint
+    Color(0xFFD7C4FA) to Color(0xFF331966), // Lavender
+    Color(0xFFFFCCB6) to Color(0xFF59200A)  // Warm Peach
+)
+
+val AvatarPastelDarkPairs: List<Pair<Color, Color>> = listOf(
+    Color(0xFF6E2945) to Color(0xFFFFD8E6),
+    Color(0xFF5E470A) to Color(0xFFFFE599),
+    Color(0xFF124A63) to Color(0xFFCDEEFF),
+    Color(0xFF17522B) to Color(0xFFC8F7D6),
+    Color(0xFF452C75) to Color(0xFFE9DDFF),
+    Color(0xFF6B2F18) to Color(0xFFFFDBCC)
+)
