@@ -1189,6 +1189,12 @@ class CallGuardViewModel(
         scheduleDialerContactSearch(updatedInput)
     }
 
+    fun onDialerInputChanged(rawText: String) {
+        val sanitized = KeypadTextEditor.sanitizeEditedNumber(rawText)
+        phoneUiState.update { it.copy(dialerInput = sanitized) }
+        scheduleDialerContactSearch(sanitized)
+    }
+
     fun onDialerClear() {
         phoneUiState.update {
             it.copy(
@@ -1638,6 +1644,7 @@ class CallGuardViewModel(
         destinationUri: Uri,
         includeBlockedNumbers: Boolean = true,
         includeCallSettings: Boolean = true,
+        includeCallHistory: Boolean = true,
         includeBlockedHistory: Boolean = true,
         includeContacts: Boolean = true
     ) {
@@ -1650,6 +1657,7 @@ class CallGuardViewModel(
                     destinationUri = destinationUri,
                     includeBlockedNumbers = includeBlockedNumbers,
                     includeCallSettings = includeCallSettings,
+                    includeCallHistory = includeCallHistory,
                     includeBlockedHistory = includeBlockedHistory,
                     includeContacts = includeContacts
                 )
@@ -1672,8 +1680,8 @@ class CallGuardViewModel(
     }
 
     /**
-     * Restores blocked phone numbers/prefixes, call & shield settings, and blocked call history
-     * from a previously exported CallGuard JSON backup document [sourceUri].
+     * Restores blocked phone numbers/prefixes, call & shield settings, call history, and blocked
+     * call history from a previously exported CallGuard JSON backup document [sourceUri].
      */
     fun restoreBackupFromUri(sourceUri: Uri) {
         if (phoneUiState.value.isRestoringBackup || phoneUiState.value.isExportingBackup) return
@@ -1687,6 +1695,9 @@ class CallGuardViewModel(
                             isRestoringBackup = false,
                             lastRestoreResult = result
                         )
+                    }
+                    if (result.restoredCallHistory > 0) {
+                        refreshDeviceCallHistory(force = true)
                     }
                     _events.emit(CallGuardEvent.BackupRestored(result))
                 }

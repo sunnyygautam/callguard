@@ -2,7 +2,9 @@ package com.callguard.app.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -274,9 +276,10 @@ fun CallGuardScreen(
 
     var includeBlockedNumbersInBackup by remember { mutableStateOf(true) }
     var includeCallSettingsInBackup by remember { mutableStateOf(true) }
+    var includeCallHistoryInBackup by remember { mutableStateOf(true) }
     var includeBlockedHistoryInBackup by remember { mutableStateOf(true) }
     var includeContactsInBackup by remember { mutableStateOf(true) }
-    var pendingExportAfterContactsPrompt by remember { mutableStateOf(false) }
+    var pendingExportAfterPermissionsPrompt by remember { mutableStateOf(false) }
 
     // Zero-permission Storage Access Framework launcher for saving local JSON backup files
     val createBackupDocumentLauncher = rememberLauncherForActivityResult(
@@ -287,6 +290,7 @@ fun CallGuardScreen(
                 destinationUri = destinationUri,
                 includeBlockedNumbers = includeBlockedNumbersInBackup,
                 includeCallSettings = includeCallSettingsInBackup,
+                includeCallHistory = includeCallHistoryInBackup,
                 includeBlockedHistory = includeBlockedHistoryInBackup,
                 includeContacts = includeContactsInBackup
             )
@@ -302,15 +306,26 @@ fun CallGuardScreen(
         }
     }
 
-    // Contacts permission launcher for Data Backup card (auto-continues export if triggered by Export)
-    val backupContactsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
+    // Permissions launcher for Backup export (Call Log & Contacts; auto-continues export if triggered by Export)
+    val backupExportPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
+        viewModel.refreshDeviceCallHistory(force = true)
         viewModel.refreshDeviceContacts(force = true)
-        if (pendingExportAfterContactsPrompt) {
-            pendingExportAfterContactsPrompt = false
+        if (pendingExportAfterPermissionsPrompt) {
+            pendingExportAfterPermissionsPrompt = false
             createBackupDocumentLauncher.launch(viewModel.createSuggestedBackupFileName())
         }
+    }
+
+    // Write Call Log permission launcher before restoring call history entries from JSON
+    val backupRestoreCallLogPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        viewModel.refreshDeviceCallHistory(force = true)
+        openBackupDocumentLauncher.launch(
+            arrayOf("application/json", "text/plain", "*/*")
+        )
     }
 
     // Contacts permission launcher for Do Not Disturb (Contacts Only) mode
@@ -370,11 +385,42 @@ fun CallGuardScreen(
     }
 
     val startJsonBackupExport: () -> Unit = {
-        if (includeContactsInBackup && !uiState.hasContactsPermission) {
-            pendingExportAfterContactsPrompt = true
-            backupContactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+        val missingPermissions = buildList {
+            if (includeCallHistoryInBackup && !uiState.hasCallLogPermission) {
+                add(Manifest.permission.READ_CALL_LOG)
+            }
+            if (includeContactsInBackup && !uiState.hasContactsPermission) {
+                add(Manifest.permission.READ_CONTACTS)
+            }
+        }
+        if (missingPermissions.isNotEmpty()) {
+            pendingExportAfterPermissionsPrompt = true
+            backupExportPermissionsLauncher.launch(missingPermissions.toTypedArray())
         } else {
             createBackupDocumentLauncher.launch(viewModel.createSuggestedBackupFileName())
+        }
+    }
+
+    val startJsonBackupRestore: () -> Unit = {
+        val hasWriteCallLog = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_CALL_LOG
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasReadCallLog = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CALL_LOG
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasWriteCallLog || !hasReadCallLog) {
+            backupRestoreCallLogPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_CALL_LOG,
+                    Manifest.permission.WRITE_CALL_LOG
+                )
+            )
+        } else {
+            openBackupDocumentLauncher.launch(
+                arrayOf("application/json", "text/plain", "*/*")
+            )
         }
     }
 
@@ -530,9 +576,10 @@ fun CallGuardScreen(
                 is CallGuardEvent.BackupExported -> {
                     snackbarHostState.showSnackbar(
                         message = context.getString(
-                            R.string.snackbar_backup_exported_v2,
+                            R.string.snackbar_backup_exported_v3,
                             event.result.fileName,
                             event.result.blockedNumberCount,
+                            event.result.callHistoryCount,
                             event.result.blockedCallCount,
                             event.result.contactCount
                         ),
@@ -554,12 +601,21 @@ fun CallGuardScreen(
                     } else {
                         ""
                     }
+                    val callHistorySuffix = if (event.result.restoredCallHistory > 0) {
+                        context.getString(
+                            R.string.backup_restored_call_history_suffix,
+                            event.result.restoredCallHistory
+                        )
+                    } else {
+                        ""
+                    }
                     snackbarHostState.showSnackbar(
                         message = context.getString(
                             R.string.snackbar_backup_restored,
                             event.result.fileName,
                             event.result.restoredBlockedNumbers,
-                            settingsSuffix
+                            settingsSuffix,
+                            callHistorySuffix
                         ),
                         duration = SnackbarDuration.Long
                     )
@@ -1132,10 +1188,13 @@ fun CallGuardScreen(
                                         DataBackupExportCard(
                                             blockedNumberCount = uiState.prefixes.size,
                                             blockedCallCount = uiState.blockedCallCount,
+                                            callHistoryCount = uiState.deviceCallLogs.size,
                                             contactCount = uiState.deviceContacts.size,
+                                            hasCallLogPermission = uiState.hasCallLogPermission,
                                             hasContactsPermission = uiState.hasContactsPermission,
                                             includeBlockedNumbers = includeBlockedNumbersInBackup,
                                             includeCallSettings = includeCallSettingsInBackup,
+                                            includeCallHistory = includeCallHistoryInBackup,
                                             includeBlockedHistory = includeBlockedHistoryInBackup,
                                             includeContacts = includeContactsInBackup,
                                             isExporting = uiState.isExportingBackup,
@@ -1148,24 +1207,29 @@ fun CallGuardScreen(
                                             onToggleIncludeCallSettings = {
                                                 includeCallSettingsInBackup = it
                                             },
+                                            onToggleIncludeCallHistory = {
+                                                includeCallHistoryInBackup = it
+                                            },
                                             onToggleIncludeBlockedHistory = {
                                                 includeBlockedHistoryInBackup = it
                                             },
                                             onToggleIncludeContacts = {
                                                 includeContactsInBackup = it
                                             },
+                                            onRequestCallLogPermission = {
+                                                pendingExportAfterPermissionsPrompt = false
+                                                backupExportPermissionsLauncher.launch(
+                                                    arrayOf(Manifest.permission.READ_CALL_LOG)
+                                                )
+                                            },
                                             onRequestContactsPermission = {
-                                                pendingExportAfterContactsPrompt = false
-                                                backupContactsPermissionLauncher.launch(
-                                                    Manifest.permission.READ_CONTACTS
+                                                pendingExportAfterPermissionsPrompt = false
+                                                backupExportPermissionsLauncher.launch(
+                                                    arrayOf(Manifest.permission.READ_CONTACTS)
                                                 )
                                             },
                                             onExportClick = startJsonBackupExport,
-                                            onRestoreClick = {
-                                                openBackupDocumentLauncher.launch(
-                                                    arrayOf("application/json", "text/plain", "*/*")
-                                                )
-                                            }
+                                            onRestoreClick = startJsonBackupRestore
                                         )
                                     }
                                 }
@@ -1217,11 +1281,9 @@ fun CallGuardScreen(
                     CallGuardTab.KEYPAD -> {
                         KeypadScreen(
                             uiState = uiState,
-                            onDialerDigitPressed = viewModel::onDialerDigitPressed,
+                            onDialerInputChanged = viewModel::onDialerInputChanged,
                             onDialerNumberSelected = viewModel::onDialerNumberSelected,
-                            onDialerBackspace = viewModel::onDialerBackspace,
                             onDialerClear = viewModel::onDialerClear,
-                            onQuickBlockNumber = viewModel::prefillBlockPrefixFromCall,
                             onRefreshContacts = { viewModel.refreshDeviceContacts(force = true) },
                             onShowMessage = { message ->
                                 coroutineScope.launch {

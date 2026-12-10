@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.callguard.app.data.repository.BlockedCallLogRepository
+import com.callguard.app.data.repository.DeviceCallLogRepository
 import com.callguard.app.data.repository.DeviceContactsRepository
 import com.callguard.app.data.repository.PrefixRepository
 import com.callguard.app.data.repository.SpamBlockerPreferencesRepository
@@ -20,6 +21,7 @@ sealed interface BackupExportResult {
         val blockedNumberCount: Int,
         val includesCallSettings: Boolean,
         val blockedCallCount: Int,
+        val callHistoryCount: Int = 0,
         val contactCount: Int,
         val byteSize: Int,
         val exportedAtMillis: Long
@@ -31,7 +33,7 @@ sealed interface BackupExportResult {
 }
 
 /**
- * Result of restoring CallGuard blocked numbers, call settings, and blocked history
+ * Result of restoring CallGuard blocked numbers, call settings, blocked history, and call history
  * from a previously saved local JSON backup file.
  */
 sealed interface BackupRestoreResult {
@@ -40,6 +42,7 @@ sealed interface BackupRestoreResult {
         val restoredBlockedNumbers: Int,
         val restoredCallSettings: Boolean,
         val restoredBlockedHistory: Int,
+        val restoredCallHistory: Int = 0,
         val restoredAtMillis: Long
     ) : BackupRestoreResult
 
@@ -50,14 +53,15 @@ sealed interface BackupRestoreResult {
 
 /**
  * Exports and restores CallGuard blocked phone numbers/prefixes, call & shield settings,
- * blocked call history, and device contacts using Android's zero-permission Storage Access
- * Framework ([Uri] + [android.content.ContentResolver]).
+ * blocked call history, device call history, and device contacts using Android's zero-permission
+ * Storage Access Framework ([Uri] + [android.content.ContentResolver]).
  */
 class LocalBackupExporter(
     private val context: Context,
     private val prefixRepository: PrefixRepository,
     private val spamPrefsRepository: SpamBlockerPreferencesRepository,
     private val blockedCallLogRepository: BlockedCallLogRepository,
+    private val deviceCallLogRepository: DeviceCallLogRepository,
     private val deviceContactsRepository: DeviceContactsRepository
 ) {
 
@@ -76,6 +80,7 @@ class LocalBackupExporter(
         includeBlockedNumbers: Boolean = true,
         includeCallSettings: Boolean = true,
         includeBlockedHistory: Boolean = true,
+        includeCallHistory: Boolean = true,
         includeContacts: Boolean = true
     ): BackupExportResult = withContext(Dispatchers.IO) {
         try {
@@ -97,6 +102,12 @@ class LocalBackupExporter(
                 emptyList()
             }
 
+            val callHistory = if (includeCallHistory && deviceCallLogRepository.hasCallLogPermission()) {
+                deviceCallLogRepository.fetchRecentCalls(limit = 5_000)
+            } else {
+                emptyList()
+            }
+
             val contacts = if (includeContacts && deviceContactsRepository.hasContactsPermission()) {
                 deviceContactsRepository.fetchContacts(limit = Int.MAX_VALUE)
             } else {
@@ -110,6 +121,7 @@ class LocalBackupExporter(
                     blockedNumbers = blockedNumbers,
                     callSettings = callSettings,
                     blockedCallHistory = blockedCalls,
+                    callHistory = callHistory,
                     contacts = contacts
                 )
             )
@@ -134,6 +146,7 @@ class LocalBackupExporter(
                 blockedNumberCount = blockedNumbers.size,
                 includesCallSettings = callSettings != null,
                 blockedCallCount = blockedCalls.size,
+                callHistoryCount = callHistory.size,
                 contactCount = contacts.size,
                 byteSize = bytes.size,
                 exportedAtMillis = exportedAt
@@ -184,10 +197,11 @@ class LocalBackupExporter(
 
             val hasRestorableData = payload.blockedNumbers.isNotEmpty() ||
                 payload.callSettings != null ||
-                payload.blockedCallHistory.isNotEmpty()
+                payload.blockedCallHistory.isNotEmpty() ||
+                payload.callHistory.isNotEmpty()
             if (!hasRestorableData) {
                 return@withContext BackupRestoreResult.Failure(
-                    "No blocked numbers, settings, or blocked call history found in this JSON file."
+                    "No blocked numbers, settings, call history, or blocked call history found in this JSON file."
                 )
             }
 
@@ -219,12 +233,19 @@ class LocalBackupExporter(
                 }
             }
 
+            val restoredCallHistoryCount = if (payload.callHistory.isNotEmpty()) {
+                deviceCallLogRepository.restoreCallLogEntries(payload.callHistory)
+            } else {
+                0
+            }
+
             val resolvedName = resolveDisplayName(sourceUri) ?: "backup.json"
             BackupRestoreResult.Success(
                 fileName = resolvedName,
                 restoredBlockedNumbers = restoredNumbersCount,
                 restoredCallSettings = restoredSettings,
                 restoredBlockedHistory = restoredHistoryCount,
+                restoredCallHistory = restoredCallHistoryCount,
                 restoredAtMillis = System.currentTimeMillis()
             )
         } catch (iae: IllegalArgumentException) {

@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
             context = applicationContext,
             dao = database.callRecordingDao()
         )
+        val deviceCallLogRepository = DeviceCallLogRepository(applicationContext)
         val deviceContactsRepository = DeviceContactsRepository(applicationContext)
         val spamPrefsRepository = SpamBlockerPreferencesRepository(applicationContext)
         CallGuardViewModel.Factory(
@@ -46,7 +47,7 @@ class MainActivity : ComponentActivity() {
             callLogRepository = blockedCallLogRepository,
             callRecordingRepository = callRecordingRepository,
             onDeviceCallSummarizer = OnDeviceCallSummarizer(applicationContext),
-            deviceCallLogRepository = DeviceCallLogRepository(applicationContext),
+            deviceCallLogRepository = deviceCallLogRepository,
             deviceContactsRepository = deviceContactsRepository,
             spamPrefsRepository = spamPrefsRepository,
             localBackupExporter = LocalBackupExporter(
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
                 prefixRepository = prefixRepository,
                 spamPrefsRepository = spamPrefsRepository,
                 blockedCallLogRepository = blockedCallLogRepository,
+                deviceCallLogRepository = deviceCallLogRepository,
                 deviceContactsRepository = deviceContactsRepository
             ),
             initialStatus = CallScreeningRoleHelper.getStatus(applicationContext),

@@ -27,12 +27,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
-import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material3.Button
@@ -49,18 +50,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +75,7 @@ import androidx.core.content.ContextCompat
 import com.callguard.app.R
 import com.callguard.app.ui.theme.JetBrainsMonoFontFamily
 import com.callguard.app.ui.theme.ShieldActiveEmerald
+import kotlinx.coroutines.awaitCancellation
 
 private data class KeypadButtonSpec(
     val digit: String,
@@ -83,18 +91,15 @@ private val KEYPAD_ROWS = listOf(
 )
 
 /**
- * Keypad tab displaying the tactile numeric dialpad ("Enter phone number" bar, keys, and
- * call/block actions) on top, followed by the smart **Suggested** section (recent callers &
- * live T9/digit contact matches).
+ * Keypad tab displaying the live **Suggested** section above the tactile numeric dialpad
+ * ("Enter phone number" cursor-editable bar, keys, and Call / Clear actions).
  */
 @Composable
 internal fun KeypadScreen(
     uiState: CallGuardUiState,
-    onDialerDigitPressed: (String) -> Unit,
+    onDialerInputChanged: (String) -> Unit,
     onDialerNumberSelected: (String) -> Unit,
-    onDialerBackspace: () -> Unit,
     onDialerClear: () -> Unit,
-    onQuickBlockNumber: (String, String?) -> Unit,
     onRefreshContacts: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -236,15 +241,9 @@ internal fun KeypadScreen(
             item(key = "keypad_dialer_card") {
                 NumericKeypadCard(
                     dialerInput = uiState.dialerInput,
-                    onDigitPressed = onDialerDigitPressed,
-                    onBackspace = onDialerBackspace,
+                    onDialerInputChanged = onDialerInputChanged,
                     onClear = onDialerClear,
-                    onPlaceCall = { initiateCall(uiState.dialerInput) },
-                    onQuickBlock = {
-                        if (uiState.dialerInput.isNotBlank()) {
-                            onQuickBlockNumber(uiState.dialerInput, null)
-                        }
-                    }
+                    onPlaceCall = { initiateCall(uiState.dialerInput) }
                 )
             }
 
@@ -570,16 +569,78 @@ private fun SuggestionRow(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun NumericKeypadCard(
     dialerInput: String,
-    onDigitPressed: (String) -> Unit,
-    onBackspace: () -> Unit,
+    onDialerInputChanged: (String) -> Unit,
     onClear: () -> Unit,
-    onPlaceCall: () -> Unit,
-    onQuickBlock: () -> Unit
+    onPlaceCall: () -> Unit
 ) {
+    var fieldValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = dialerInput,
+                selection = TextRange(dialerInput.length)
+            )
+        )
+    }
+
+    // Keep local cursor/selection in sync when dialerInput changes externally (suggestion tap,
+    // external tel: intent, or Clear button).
+    LaunchedEffect(dialerInput) {
+        if (dialerInput != fieldValue.text) {
+            fieldValue = TextFieldValue(
+                text = dialerInput,
+                selection = TextRange(dialerInput.length)
+            )
+        }
+    }
+
+    fun insertDigitAtCursor(digit: String) {
+        val result = KeypadTextEditor.insertAtSelection(
+            currentText = fieldValue.text,
+            selectionStart = fieldValue.selection.start,
+            selectionEnd = fieldValue.selection.end,
+            insertion = digit
+        )
+        fieldValue = TextFieldValue(
+            text = result.text,
+            selection = TextRange(result.cursorIndex)
+        )
+        if (result.text != dialerInput) {
+            onDialerInputChanged(result.text)
+        }
+    }
+
+    fun deleteAtCursor() {
+        val result = KeypadTextEditor.deleteAtSelection(
+            currentText = fieldValue.text,
+            selectionStart = fieldValue.selection.start,
+            selectionEnd = fieldValue.selection.end
+        )
+        fieldValue = TextFieldValue(
+            text = result.text,
+            selection = TextRange(result.cursorIndex)
+        )
+        if (result.text != dialerInput) {
+            onDialerInputChanged(result.text)
+        }
+    }
+
+    fun clearAll() {
+        fieldValue = TextFieldValue(text = "", selection = TextRange(0))
+        onClear()
+    }
+
+    val displayTextStyle = MaterialTheme.typography.titleLarge.copy(
+        fontFamily = JetBrainsMonoFontFamily,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        fontWeight = if (fieldValue.text.isEmpty()) FontWeight.Normal else FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -595,7 +656,8 @@ private fun NumericKeypadCard(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Number Display Bar (fixed height & font size so typing never expands the box)
+            // Cursor-editable Number Display Bar (fixed 64.dp height & fixed 20.sp font size,
+            // soft keyboard suppressed so user can tap any digit to edit with the numeric keypad)
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -612,39 +674,69 @@ private fun NumericKeypadCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = dialerInput.ifEmpty { stringResource(R.string.dialer_input_placeholder) },
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 20.sp,
-                            lineHeight = 26.sp,
-                            fontWeight = if (dialerInput.isEmpty()) FontWeight.Normal else FontWeight.SemiBold
-                        ),
-                        color = if (dialerInput.isEmpty()) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("dialer_number_display")
-                    )
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        InterceptPlatformTextInput(
+                            interceptor = { _, _ -> awaitCancellation() }
+                        ) {
+                            BasicTextField(
+                                value = fieldValue,
+                                onValueChange = { incoming ->
+                                    val sanitized = KeypadTextEditor.sanitizeEditedNumber(incoming.text)
+                                    val clampedStart = incoming.selection.start.coerceIn(0, sanitized.length)
+                                    val clampedEnd = incoming.selection.end.coerceIn(0, sanitized.length)
+                                    fieldValue = TextFieldValue(
+                                        text = sanitized,
+                                        selection = TextRange(clampedStart, clampedEnd)
+                                    )
+                                    if (sanitized != dialerInput) {
+                                        onDialerInputChanged(sanitized)
+                                    }
+                                },
+                                singleLine = true,
+                                textStyle = displayTextStyle,
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                decorationBox = { innerTextField ->
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (fieldValue.text.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.dialer_input_placeholder),
+                                                style = displayTextStyle.copy(
+                                                    fontWeight = FontWeight.Normal,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dialer_number_display")
+                            )
+                        }
+                    }
 
                     Box(
                         modifier = Modifier.size(48.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (dialerInput.isNotEmpty()) {
+                        if (fieldValue.text.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .combinedClickable(
-                                        onClick = onBackspace,
-                                        onLongClick = onClear
+                                        onClick = { deleteAtCursor() },
+                                        onLongClick = { clearAll() }
                                     )
                                     .testTag("dialer_backspace_button"),
                                 contentAlignment = Alignment.Center
@@ -681,9 +773,9 @@ private fun NumericKeypadCard(
                                     .heightIn(min = 58.dp)
                                     .clip(RoundedCornerShape(16.dp))
                                     .combinedClickable(
-                                        onClick = { onDigitPressed(dialKey.digit) },
+                                        onClick = { insertDigitAtCursor(dialKey.digit) },
                                         onLongClick = {
-                                            onDigitPressed(dialKey.longPressDigit ?: dialKey.digit)
+                                            insertDigitAtCursor(dialKey.longPressDigit ?: dialKey.digit)
                                         }
                                     )
                                     .testTag("dial_key_${dialKey.digit}")
@@ -715,7 +807,7 @@ private fun NumericKeypadCard(
                 }
             }
 
-            // Call & Quick-Block CTA Row
+            // Call & Clear Box CTA Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -745,24 +837,24 @@ private fun NumericKeypadCard(
                     )
                 }
 
-                if (dialerInput.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = onQuickBlock,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .heightIn(min = 54.dp)
-                            .testTag("dialer_block_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Block,
-                            contentDescription = stringResource(
-                                R.string.dialer_cd_block_number,
-                                dialerInput
-                            ),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                OutlinedButton(
+                    onClick = { clearAll() },
+                    enabled = fieldValue.text.isNotEmpty(),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .heightIn(min = 54.dp)
+                        .testTag("dialer_clear_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Clear,
+                        contentDescription = stringResource(R.string.dialer_cd_clear_box),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.dialer_btn_clear),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         }

@@ -1,10 +1,12 @@
 package com.callguard.app.data.repository
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CallLog
 import androidx.core.content.ContextCompat
+import com.callguard.app.telecom.PhoneNumberMatcher
 import com.callguard.app.telecom.SimSlotResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,6 +74,75 @@ class DeviceCallLogRepository(
                 false
             }
         }
+
+    /**
+     * Restores backed-up call log entries into Android's system [CallLog.Calls] provider on
+     * [Dispatchers.IO], skipping entries that already exist (matched by normalized number,
+     * timestamp, and call type) to avoid duplicates.
+     *
+     * Returns the number of newly inserted call log rows, or `0` if [Manifest.permission.WRITE_CALL_LOG]
+     * is not granted.
+     */
+    suspend fun restoreCallLogEntries(entries: List<DeviceCallLogEntry>): Int =
+        withContext(Dispatchers.IO) {
+            if (entries.isEmpty() || !hasWriteCallLogPermission()) return@withContext 0
+
+            val existingKeys = HashSet<String>()
+            if (hasCallLogPermission()) {
+                val existing = fetchRecentCalls(limit = 5_000)
+                for (item in existing) {
+                    existingKeys.add(callHistoryDedupeKey(item.number, item.dateMillis, item.type))
+                }
+            }
+
+            var insertedCount = 0
+            for (entry in entries) {
+                val cleanedNumber = entry.number.trim()
+                if (cleanedNumber.isBlank() || entry.dateMillis <= 0L) continue
+
+                val key = callHistoryDedupeKey(cleanedNumber, entry.dateMillis, entry.type)
+                if (!existingKeys.add(key)) continue
+
+                val systemType = when (entry.type) {
+                    DeviceCallType.INCOMING -> CallLog.Calls.INCOMING_TYPE
+                    DeviceCallType.OUTGOING -> CallLog.Calls.OUTGOING_TYPE
+                    DeviceCallType.MISSED -> CallLog.Calls.MISSED_TYPE
+                    DeviceCallType.REJECTED -> CallLog.Calls.REJECTED_TYPE
+                }
+
+                val values = ContentValues().apply {
+                    put(CallLog.Calls.NUMBER, cleanedNumber)
+                    if (!entry.cachedName.isNullOrBlank()) {
+                        put(CallLog.Calls.CACHED_NAME, entry.cachedName.trim())
+                    }
+                    put(CallLog.Calls.TYPE, systemType)
+                    put(CallLog.Calls.DATE, entry.dateMillis)
+                    put(CallLog.Calls.DURATION, entry.durationSeconds.coerceAtLeast(0L))
+                    put(CallLog.Calls.NEW, 0)
+                }
+
+                try {
+                    val insertedUri = context.contentResolver.insert(CallLog.Calls.CONTENT_URI, values)
+                    if (insertedUri != null) {
+                        insertedCount++
+                    }
+                } catch (_: SecurityException) {
+                    break
+                } catch (_: Exception) {
+                    // Skip malformed row without failing the rest of the restore batch.
+                }
+            }
+            insertedCount
+        }
+
+    private fun callHistoryDedupeKey(
+        rawNumber: String,
+        dateMillis: Long,
+        type: DeviceCallType
+    ): String {
+        val normalized = PhoneNumberMatcher.normalize(rawNumber).ifBlank { rawNumber.trim() }
+        return "$normalized|$dateMillis|${type.name}"
+    }
 
     /**
      * Queries up to [limit] most recent calls from Android's [CallLog.Calls] provider on [Dispatchers.IO].

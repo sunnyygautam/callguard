@@ -5,6 +5,8 @@ import com.callguard.app.data.local.BlockedMatchType
 import com.callguard.app.data.local.BlockedPrefixEntity
 import com.callguard.app.data.local.CallScreeningActionType
 import com.callguard.app.data.repository.CarrierSpamAction
+import com.callguard.app.data.repository.DeviceCallLogEntry
+import com.callguard.app.data.repository.DeviceCallType
 import com.callguard.app.data.repository.DeviceContactEntry
 import com.callguard.app.data.repository.SpamBlockerSettings
 import com.callguard.app.data.repository.WhitelistTrustMode
@@ -18,6 +20,7 @@ import java.util.TimeZone
  * - Blocked phone numbers & prefix rules ([blockedNumbers])
  * - Recent call & shield settings ([callSettings])
  * - Blocked call history logs ([blockedCallHistory])
+ * - Device call history logs ([callHistory])
  * - Device contacts ([contacts])
  */
 data class CallGuardBackupPayload(
@@ -27,10 +30,11 @@ data class CallGuardBackupPayload(
     val blockedNumbers: List<BlockedPrefixEntity> = emptyList(),
     val callSettings: SpamBlockerSettings? = null,
     val blockedCallHistory: List<BlockedCallLogEntity> = emptyList(),
+    val callHistory: List<DeviceCallLogEntry> = emptyList(),
     val contacts: List<DeviceContactEntry> = emptyList()
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
     }
 }
 
@@ -76,6 +80,7 @@ object BackupJsonSerializer {
         append("    \"blockedNumberCount\": ").append(payload.blockedNumbers.size).append(",\n")
         append("    \"includesCallSettings\": ").append(payload.callSettings != null).append(",\n")
         append("    \"blockedCallCount\": ").append(payload.blockedCallHistory.size).append(",\n")
+        append("    \"callHistoryCount\": ").append(payload.callHistory.size).append(",\n")
         append("    \"contactCount\": ").append(payload.contacts.size).append("\n")
         append("  },\n")
 
@@ -149,6 +154,31 @@ object BackupJsonSerializer {
                 append("      \"carrierSpamLabel\": ").append(quote(log.carrierSpamLabel)).append("\n")
                 append("    }")
                 if (index < payload.blockedCallHistory.lastIndex) append(",")
+                append("\n")
+            }
+            append("  ")
+        }
+        append("],\n")
+
+        // Device Call History array
+        append("  \"callHistory\": [")
+        if (payload.callHistory.isNotEmpty()) {
+            append("\n")
+            payload.callHistory.forEachIndexed { index, call ->
+                append("    {\n")
+                append("      \"id\": ").append(call.id).append(",\n")
+                append("      \"number\": ").append(quote(call.number)).append(",\n")
+                append("      \"cachedName\": ")
+                    .append(call.cachedName?.let { quote(it) } ?: "null").append(",\n")
+                append("      \"type\": ").append(quote(call.type.name)).append(",\n")
+                append("      \"dateMillis\": ").append(call.dateMillis).append(",\n")
+                append("      \"dateIso\": ").append(quote(formatIsoUtc(call.dateMillis))).append(",\n")
+                append("      \"durationSeconds\": ").append(call.durationSeconds).append(",\n")
+                append("      \"simSlot\": ").append(call.simSlot?.toString() ?: "null").append(",\n")
+                append("      \"simCarrierName\": ")
+                    .append(call.simCarrierName?.let { quote(it) } ?: "null").append("\n")
+                append("    }")
+                if (index < payload.callHistory.lastIndex) append(",")
                 append("\n")
             }
             append("  ")
@@ -265,6 +295,29 @@ object BackupJsonSerializer {
             )
         }
 
+        val callHistory = root.arrayOrEmpty("callHistory").mapNotNull { elem ->
+            val obj = elem as? Map<*, *> ?: return@mapNotNull null
+            val number = obj.stringOrDefault("number", "").trim()
+            if (number.isBlank()) return@mapNotNull null
+            val rawType = obj.stringOrDefault("type", DeviceCallType.INCOMING.name)
+            val parsedType = DeviceCallType.entries.firstOrNull {
+                it.name.equals(rawType, ignoreCase = true)
+            } ?: DeviceCallType.INCOMING
+            val cachedName = (obj["cachedName"] as? String)?.takeIf { it.isNotBlank() }
+            val simSlot = (obj["simSlot"] as? Number)?.toInt()
+            val simCarrierName = (obj["simCarrierName"] as? String)?.takeIf { it.isNotBlank() }
+            DeviceCallLogEntry(
+                id = obj.longOrDefault("id", 0L),
+                number = number,
+                cachedName = cachedName,
+                type = parsedType,
+                dateMillis = obj.longOrDefault("dateMillis", 0L),
+                durationSeconds = obj.longOrDefault("durationSeconds", 0L).coerceAtLeast(0L),
+                simSlot = simSlot,
+                simCarrierName = simCarrierName
+            )
+        }
+
         val contacts = root.arrayOrEmpty("contacts").mapNotNull { elem ->
             val obj = elem as? Map<*, *> ?: return@mapNotNull null
             val phone = obj.stringOrDefault("phoneNumber", "")
@@ -284,6 +337,7 @@ object BackupJsonSerializer {
             blockedNumbers = blockedNumbers,
             callSettings = callSettings,
             blockedCallHistory = blockedHistory,
+            callHistory = callHistory,
             contacts = contacts
         )
     }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Tune
@@ -61,10 +62,13 @@ import com.callguard.app.ui.theme.ShieldWarningAmber
 internal fun DataBackupExportCard(
     blockedNumberCount: Int,
     blockedCallCount: Int,
+    callHistoryCount: Int,
     contactCount: Int,
+    hasCallLogPermission: Boolean,
     hasContactsPermission: Boolean,
     includeBlockedNumbers: Boolean,
     includeCallSettings: Boolean,
+    includeCallHistory: Boolean,
     includeBlockedHistory: Boolean,
     includeContacts: Boolean,
     isExporting: Boolean,
@@ -73,15 +77,21 @@ internal fun DataBackupExportCard(
     lastRestoreResult: BackupRestoreResult.Success?,
     onToggleIncludeBlockedNumbers: (Boolean) -> Unit,
     onToggleIncludeCallSettings: (Boolean) -> Unit,
+    onToggleIncludeCallHistory: (Boolean) -> Unit,
     onToggleIncludeBlockedHistory: (Boolean) -> Unit,
     onToggleIncludeContacts: (Boolean) -> Unit,
+    onRequestCallLogPermission: () -> Unit,
     onRequestContactsPermission: () -> Unit,
     onExportClick: () -> Unit,
     onRestoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val hasAnyScopeSelected =
-        includeBlockedNumbers || includeCallSettings || includeBlockedHistory || includeContacts
+        includeBlockedNumbers ||
+            includeCallSettings ||
+            includeCallHistory ||
+            includeBlockedHistory ||
+            includeContacts
     val canExport = hasAnyScopeSelected && !isExporting && !isRestoring
     val canRestore = !isExporting && !isRestoring
 
@@ -175,6 +185,20 @@ internal fun DataBackupExportCard(
                 )
 
                 BackupScopeOptionRow(
+                    icon = Icons.Outlined.Call,
+                    title = stringResource(R.string.backup_option_call_history),
+                    subtitle = if (hasCallLogPermission) {
+                        stringResource(R.string.backup_count_call_history, callHistoryCount)
+                    } else {
+                        stringResource(R.string.backup_call_history_permission_needed)
+                    },
+                    subtitleWarning = !hasCallLogPermission,
+                    checked = includeCallHistory,
+                    onCheckedChange = onToggleIncludeCallHistory,
+                    testTag = "backup_checkbox_call_history"
+                )
+
+                BackupScopeOptionRow(
                     icon = Icons.Outlined.History,
                     title = stringResource(R.string.backup_option_blocked_calls),
                     subtitle = stringResource(R.string.backup_count_blocked_calls, blockedCallCount),
@@ -196,6 +220,44 @@ internal fun DataBackupExportCard(
                     onCheckedChange = onToggleIncludeContacts,
                     testTag = "backup_checkbox_contacts"
                 )
+            }
+
+            // Inline Call Log permission helper when call history is selected but not yet granted
+            if (includeCallHistory && !hasCallLogPermission) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = ShieldWarningAmber.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, ShieldWarningAmber.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.backup_call_history_permission_needed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onRequestCallLogPermission,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("backup_allow_call_log_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.backup_btn_allow_call_log),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
             }
 
             // Inline Contacts permission helper when contacts are selected but not yet granted
@@ -351,9 +413,10 @@ internal fun DataBackupExportCard(
                         )
                         Text(
                             text = stringResource(
-                                R.string.backup_last_saved_v2,
+                                R.string.backup_last_saved_v3,
                                 lastBackupResult.fileName,
                                 lastBackupResult.blockedNumberCount,
+                                lastBackupResult.callHistoryCount,
                                 lastBackupResult.blockedCallCount,
                                 lastBackupResult.contactCount
                             ),
@@ -370,6 +433,14 @@ internal fun DataBackupExportCard(
             if (lastRestoreResult != null) {
                 val settingsSuffix = if (lastRestoreResult.restoredCallSettings) {
                     stringResource(R.string.backup_restored_settings_suffix)
+                } else {
+                    ""
+                }
+                val callHistorySuffix = if (lastRestoreResult.restoredCallHistory > 0) {
+                    stringResource(
+                        R.string.backup_restored_call_history_suffix,
+                        lastRestoreResult.restoredCallHistory
+                    )
                 } else {
                     ""
                 }
@@ -399,7 +470,8 @@ internal fun DataBackupExportCard(
                                 R.string.backup_last_restored,
                                 lastRestoreResult.fileName,
                                 lastRestoreResult.restoredBlockedNumbers,
-                                settingsSuffix
+                                settingsSuffix,
+                                callHistorySuffix
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,

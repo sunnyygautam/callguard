@@ -6,6 +6,8 @@ import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.data.local.BlockedMatchType
 import com.callguard.app.data.local.BlockedPrefixEntity
 import com.callguard.app.data.repository.CarrierSpamAction
+import com.callguard.app.data.repository.DeviceCallLogEntry
+import com.callguard.app.data.repository.DeviceCallType
 import com.callguard.app.data.repository.DeviceContactEntry
 import com.callguard.app.data.repository.SpamBlockerSettings
 import org.junit.Assert.assertEquals
@@ -87,11 +89,12 @@ class BackupJsonSerializerTest {
 
         assertTrue(json.startsWith("{\n"))
         assertTrue(json.trimEnd().endsWith("}"))
-        assertTrue(json.contains("\"schemaVersion\": 2"))
+        assertTrue(json.contains("\"schemaVersion\": 3"))
         assertTrue(json.contains("\"appName\": \"CallGuard\""))
         assertTrue(json.contains("\"blockedNumberCount\": 2"))
         assertTrue(json.contains("\"includesCallSettings\": true"))
         assertTrue(json.contains("\"blockedCallCount\": 2"))
+        assertTrue(json.contains("\"callHistoryCount\": 0"))
         assertTrue(json.contains("\"contactCount\": 1"))
         assertTrue(json.contains("\"phoneNumber\": \"+911408829911\""))
         assertTrue(json.contains("\"matchedLabel\": \"Telemarketer\""))
@@ -149,6 +152,28 @@ class BackupJsonSerializerTest {
                     blockedAt = 1_764_131_000_000L
                 )
             ),
+            callHistory = listOf(
+                DeviceCallLogEntry(
+                    id = 901L,
+                    number = "+919876543210",
+                    cachedName = "Alice Mercer",
+                    type = DeviceCallType.INCOMING,
+                    dateMillis = 1_764_132_000_000L,
+                    durationSeconds = 128L,
+                    simSlot = 1,
+                    simCarrierName = "Airtel"
+                ),
+                DeviceCallLogEntry(
+                    id = 902L,
+                    number = "+14155550199",
+                    cachedName = null,
+                    type = DeviceCallType.MISSED,
+                    dateMillis = 1_764_132_500_000L,
+                    durationSeconds = 0L,
+                    simSlot = 2,
+                    simCarrierName = null
+                )
+            ),
             contacts = listOf(
                 DeviceContactEntry(
                     id = 7L,
@@ -162,7 +187,7 @@ class BackupJsonSerializerTest {
         val json = BackupJsonSerializer.serialize(original)
         val restored = BackupJsonSerializer.deserialize(json)
 
-        assertEquals(2, restored.schemaVersion)
+        assertEquals(3, restored.schemaVersion)
         assertEquals(original.exportedAtMillis, restored.exportedAtMillis)
 
         assertEquals(2, restored.blockedNumbers.size)
@@ -184,6 +209,17 @@ class BackupJsonSerializerTest {
         assertEquals("+18005559999", restored.blockedCallHistory[0].phoneNumber)
         assertEquals("Promo Series", restored.blockedCallHistory[0].matchedLabel)
         assertEquals(1_764_131_000_000L, restored.blockedCallHistory[0].blockedAt)
+
+        assertEquals(2, restored.callHistory.size)
+        assertEquals("+919876543210", restored.callHistory[0].number)
+        assertEquals("Alice Mercer", restored.callHistory[0].cachedName)
+        assertEquals(DeviceCallType.INCOMING, restored.callHistory[0].type)
+        assertEquals(128L, restored.callHistory[0].durationSeconds)
+        assertEquals(1, restored.callHistory[0].simSlot)
+        assertEquals("Airtel", restored.callHistory[0].simCarrierName)
+        assertEquals(DeviceCallType.MISSED, restored.callHistory[1].type)
+        assertNull(restored.callHistory[1].cachedName)
+        assertEquals(2, restored.callHistory[1].simSlot)
 
         assertEquals(1, restored.contacts.size)
         assertEquals("Alice Mercer", restored.contacts[0].displayName)
@@ -239,10 +275,12 @@ class BackupJsonSerializerTest {
         assertTrue(json.contains("\"blockedNumberCount\": 0"))
         assertTrue(json.contains("\"includesCallSettings\": false"))
         assertTrue(json.contains("\"blockedCallCount\": 0"))
+        assertTrue(json.contains("\"callHistoryCount\": 0"))
         assertTrue(json.contains("\"contactCount\": 0"))
         assertTrue(json.contains("\"blockedNumbers\": []"))
         assertTrue(json.contains("\"callSettings\": null"))
         assertTrue(json.contains("\"blockedCallHistory\": []"))
+        assertTrue(json.contains("\"callHistory\": []"))
         assertTrue(json.contains("\"contacts\": []"))
     }
 
