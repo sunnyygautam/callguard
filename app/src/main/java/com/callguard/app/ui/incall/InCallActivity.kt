@@ -11,8 +11,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +65,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -252,6 +261,60 @@ private fun InCallScreen(
     }
 
     val heroColors = LocalCallGuardHeroColors.current
+    val isRinging = callState.state == CallLifecycleState.RINGING
+    val isCarrierSpamFlagged = !callState.carrierSpamLabel.isNullOrBlank()
+    val ringingAccent = if (isCarrierSpamFlagged) CrimsonError else ShieldActiveEmerald
+
+    val ringPulseTransition = rememberInfiniteTransition(label = "incall_ring_pulse")
+    val outerRippleScale by ringPulseTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.62f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "outer_ripple_scale"
+    )
+    val outerRippleAlpha by ringPulseTransition.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "outer_ripple_alpha"
+    )
+    val innerRippleScale by ringPulseTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.36f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, delayMillis = 550, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "inner_ripple_scale"
+    )
+    val innerRippleAlpha by ringPulseTransition.animateFloat(
+        initialValue = 0.34f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, delayMillis = 550, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "inner_ripple_alpha"
+    )
+    val liveDotAlpha by ringPulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "live_status_dot_alpha"
+    )
+
+    val callerInitials = remember(callState.callerDisplayName) {
+        extractCallerInitials(callState.callerDisplayName)
+    }
 
     Box(
         modifier = Modifier
@@ -268,11 +331,27 @@ private fun InCallScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
+        // Responsive ambient top radial aura behind the caller avatar
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(380.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            ringingAccent.copy(alpha = if (isRinging) 0.24f else 0.10f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+
         Column(
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -283,48 +362,115 @@ private fun InCallScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = ShieldActiveEmerald.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, ShieldActiveEmerald.copy(alpha = 0.45f))
+                    color = ringingAccent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, ringingAccent.copy(alpha = 0.48f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Security,
                             contentDescription = null,
-                            tint = ShieldActiveEmerald,
+                            tint = ringingAccent,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = stringResource(R.string.incall_protected_badge),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Medium
+                            ),
                             color = Color.White
                         )
+                        if (isRinging) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .alpha(liveDotAlpha)
+                                    .clip(CircleShape)
+                                    .background(ringingAccent)
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
+                // Luminous Caller Avatar with Concentric Pulsing Rings while Ringing
                 Box(
-                    modifier = Modifier
-                        .size(92.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f)),
+                    modifier = Modifier.size(152.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(48.dp)
-                    )
+                    if (isRinging) {
+                        Box(
+                            modifier = Modifier
+                                .size(106.dp)
+                                .scale(outerRippleScale)
+                                .clip(CircleShape)
+                                .border(
+                                    width = 1.5.dp,
+                                    color = ringingAccent.copy(alpha = outerRippleAlpha),
+                                    shape = CircleShape
+                                )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(106.dp)
+                                .scale(innerRippleScale)
+                                .clip(CircleShape)
+                                .background(ringingAccent.copy(alpha = innerRippleAlpha * 0.45f))
+                                .border(
+                                    width = 1.5.dp,
+                                    color = ringingAccent.copy(alpha = innerRippleAlpha),
+                                    shape = CircleShape
+                                )
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        ringingAccent.copy(alpha = 0.34f),
+                                        Color.White.copy(alpha = 0.14f)
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 2.dp,
+                                color = Color.White.copy(alpha = 0.28f),
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (callerInitials != null) {
+                            Text(
+                                text = callerInitials,
+                                style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 36.sp
+                                ),
+                                color = Color.White
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.92f),
+                                modifier = Modifier.size(52.dp)
+                            )
+                        }
+                    }
                 }
 
                 Text(
                     text = callState.callerDisplayName ?: callState.phoneNumber,
                     style = MaterialTheme.typography.headlineLarge.copy(
+                        fontWeight = FontWeight.Bold,
                         fontFamily = if (callState.callerDisplayName == null) {
                             JetBrainsMonoFontFamily
                         } else {
@@ -344,22 +490,31 @@ private fun InCallScreen(
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = JetBrainsMonoFontFamily
                         ),
-                        color = Color.White.copy(alpha = 0.72f)
+                        color = Color.White.copy(alpha = 0.78f)
                     )
                 }
 
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = if (callState.state == CallLifecycleState.ACTIVE) {
-                            JetBrainsMonoFontFamily
-                        } else {
-                            MaterialTheme.typography.titleMedium.fontFamily
-                        }
-                    ),
-                    color = ShieldActiveEmerald,
-                    modifier = Modifier.testTag("incall_status_text")
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.White.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                ) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = if (callState.state == CallLifecycleState.ACTIVE) {
+                                JetBrainsMonoFontFamily
+                            } else {
+                                MaterialTheme.typography.titleSmall.fontFamily
+                            }
+                        ),
+                        color = ringingAccent,
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                            .testTag("incall_status_text")
+                    )
+                }
 
                 // SIM 1 / SIM 2 Slot Pill Indicator (Receiving on SIM 1 / Via SIM 2)
                 val simInfo = callState.simSlotInfo
@@ -741,6 +896,18 @@ private fun InCallToggleControl(
             color = Color.White.copy(alpha = 0.85f)
         )
     }
+}
+
+private fun extractCallerInitials(displayName: String?): String? {
+    val trimmed = displayName?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    val parts = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val initials = when {
+        parts.size >= 2 -> "${parts.first().first()}${parts.last().first()}"
+        parts.size == 1 -> parts.first().take(2)
+        else -> ""
+    }.uppercase(Locale.getDefault())
+    return initials.takeIf { it.any(Char::isLetter) }
 }
 
 private fun formatElapsedDuration(totalSeconds: Long): String {

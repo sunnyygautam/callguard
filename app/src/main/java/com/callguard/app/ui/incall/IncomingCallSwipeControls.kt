@@ -13,9 +13,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,13 +25,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,7 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -67,38 +68,66 @@ import com.callguard.app.R
 import com.callguard.app.ui.theme.CrimsonError
 import com.callguard.app.ui.theme.ShieldActiveEmerald
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal const val SWIPE_UP_CONFIRM_THRESHOLD = 0.68f
+internal const val SWIPE_HORIZONTAL_CONFIRM_THRESHOLD = 0.65f
 
-private val SWIPE_TRACK_WIDTH = 86.dp
-private val SWIPE_TRACK_HEIGHT = 192.dp
-private val SWIPE_HANDLE_SIZE = 72.dp
-private val SWIPE_TRACK_VERTICAL_PADDING = 7.dp
+private val SWIPE_TRACK_HEIGHT = 86.dp
+private val SWIPE_HANDLE_SIZE = 70.dp
+private val SWIPE_ENDPOINT_SIZE = 54.dp
+private val SWIPE_TRACK_HORIZONTAL_PADDING = 8.dp
 
-internal fun computeSwipeUpProgress(offsetY: Float, maxTravelPx: Float): Float {
-    if (maxTravelPx <= 0f) return 0f
-    return (-offsetY / maxTravelPx).coerceIn(0f, 1f)
-}
-
-internal fun isSwipeUpConfirmed(
-    offsetY: Float,
-    maxTravelPx: Float,
-    threshold: Float = SWIPE_UP_CONFIRM_THRESHOLD
-): Boolean = computeSwipeUpProgress(offsetY, maxTravelPx) >= threshold
-
-private enum class ActiveSwipePrompt {
-    IDLE,
-    DRAGGING_ANSWER,
-    READY_ANSWER,
-    DRAGGING_REJECT,
-    READY_REJECT
+/**
+ * Resolved incoming-call action from dragging the center Call button horizontally.
+ */
+internal enum class HorizontalSwipeDecision {
+    NONE,
+    END_CALL,
+    ACCEPT_CALL
 }
 
 /**
- * Tactile incoming-call controls requiring the user to swipe up on the green Answer slider
- * or red Reject slider to receive or decline the call. Prevents accidental single-tap actions
- * while keeping full TalkBack accessibility support.
+ * Computes signed horizontal drag progress in `[-1f, 1f]`, where negative values represent
+ * dragging left toward **End Call** and positive values represent dragging right toward **Accept Call**.
+ */
+internal fun computeHorizontalSwipeProgress(offsetX: Float, maxTravelPx: Float): Float {
+    if (maxTravelPx <= 0f) return 0f
+    return (offsetX / maxTravelPx).coerceIn(-1f, 1f)
+}
+
+/**
+ * Determines whether the current horizontal drag [offsetX] has crossed the confirmation threshold
+ * to end (left) or accept (right) the incoming call.
+ */
+internal fun resolveHorizontalSwipeDecision(
+    offsetX: Float,
+    maxTravelPx: Float,
+    threshold: Float = SWIPE_HORIZONTAL_CONFIRM_THRESHOLD
+): HorizontalSwipeDecision {
+    val progress = computeHorizontalSwipeProgress(offsetX, maxTravelPx)
+    return when {
+        progress <= -threshold -> HorizontalSwipeDecision.END_CALL
+        progress >= threshold -> HorizontalSwipeDecision.ACCEPT_CALL
+        else -> HorizontalSwipeDecision.NONE
+    }
+}
+
+private enum class HorizontalSwipePrompt {
+    IDLE,
+    DRAGGING_END,
+    READY_END,
+    DRAGGING_ACCEPT,
+    READY_ACCEPT
+}
+
+/**
+ * Modern horizontal incoming-call slider placing the Call button at the exact center:
+ * - **Swipe Left** -> End / Reject Call (crimson target zone)
+ * - **Swipe Right** -> Accept / Answer Call (emerald target zone)
+ *
+ * Includes smooth color morphing, directional animated chevron waves, threshold haptic ticks,
+ * spring-back physics, and TalkBack click actions on both endpoints.
  */
 @Composable
 internal fun IncomingCallSwipeControls(
@@ -106,338 +135,470 @@ internal fun IncomingCallSwipeControls(
     onReject: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var activePrompt by remember { mutableStateOf(ActiveSwipePrompt.IDLE) }
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentOnAnswer by rememberUpdatedState(onAnswer)
+    val currentOnReject by rememberUpdatedState(onReject)
 
-    val promptText = when (activePrompt) {
-        ActiveSwipePrompt.IDLE -> stringResource(R.string.incall_swipe_up_hint)
-        ActiveSwipePrompt.DRAGGING_ANSWER -> stringResource(R.string.incall_swipe_up_answer_prompt)
-        ActiveSwipePrompt.READY_ANSWER -> stringResource(R.string.incall_release_to_answer)
-        ActiveSwipePrompt.DRAGGING_REJECT -> stringResource(R.string.incall_swipe_up_reject_prompt)
-        ActiveSwipePrompt.READY_REJECT -> stringResource(R.string.incall_release_to_reject)
-    }
+    val offsetX = remember { Animatable(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var isCommitted by remember { mutableStateOf(false) }
+    var lastThresholdDecision by remember { mutableStateOf(HorizontalSwipeDecision.NONE) }
 
-    val promptTint = when (activePrompt) {
-        ActiveSwipePrompt.READY_ANSWER -> ShieldActiveEmerald
-        ActiveSwipePrompt.READY_REJECT -> CrimsonError
-        else -> Color.White.copy(alpha = 0.85f)
-    }
+    val centerIdleAccent = MaterialTheme.colorScheme.primary
+
+    // Gentle idle animations inviting horizontal swipe from center
+    val infiniteTransition = rememberInfiniteTransition(label = "incoming_horizontal_swipe")
+    val idleGlowScale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "center_handle_glow_scale"
+    )
+    val idleGlowAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.34f,
+        targetValue = 0.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "center_handle_glow_alpha"
+    )
+    val chevronWave by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "horizontal_chevron_wave"
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("incall_swipe_controls"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = when (activePrompt) {
-                ActiveSwipePrompt.READY_ANSWER -> ShieldActiveEmerald.copy(alpha = 0.22f)
-                ActiveSwipePrompt.READY_REJECT -> CrimsonError.copy(alpha = 0.22f)
-                else -> Color.White.copy(alpha = 0.10f)
-            },
-            border = BorderStroke(
-                width = 1.dp,
-                color = when (activePrompt) {
-                    ActiveSwipePrompt.READY_ANSWER -> ShieldActiveEmerald.copy(alpha = 0.65f)
-                    ActiveSwipePrompt.READY_REJECT -> CrimsonError.copy(alpha = 0.65f)
-                    else -> Color.White.copy(alpha = 0.18f)
-                }
-            )
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth()
         ) {
-            AnimatedContent(
-                targetState = promptText,
-                label = "incoming_swipe_prompt"
-            ) { label ->
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = promptTint,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .testTag("incall_swipe_hint_text")
-                )
+            val maxTravelPx = remember(maxWidth, density) {
+                with(density) {
+                    val usable = (maxWidth - SWIPE_HANDLE_SIZE - SWIPE_TRACK_HORIZONTAL_PADDING * 2).toPx()
+                    (usable / 2f).coerceAtLeast(1f)
+                }
             }
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            SwipeUpCallActionSlider(
-                icon = Icons.Rounded.CallEnd,
-                label = stringResource(R.string.incall_action_reject),
-                accessibilityDescription = stringResource(R.string.incall_cd_swipe_up_reject),
-                accentColor = CrimsonError,
-                onConfirm = onReject,
-                onDragStateChanged = { isDragging, isReady ->
-                    activePrompt = when {
-                        !isDragging -> ActiveSwipePrompt.IDLE
-                        isReady -> ActiveSwipePrompt.READY_REJECT
-                        else -> ActiveSwipePrompt.DRAGGING_REJECT
-                    }
-                },
-                trackTestTag = "incall_decline_swipe_track",
-                handleTestTag = "incall_decline_button"
-            )
+            val signedProgress = computeHorizontalSwipeProgress(offsetX.value, maxTravelPx)
+            val endProgress = (-signedProgress).coerceIn(0f, 1f)
+            val acceptProgress = signedProgress.coerceIn(0f, 1f)
+            val decision = resolveHorizontalSwipeDecision(offsetX.value, maxTravelPx)
 
-            SwipeUpCallActionSlider(
-                icon = Icons.Rounded.Call,
-                label = stringResource(R.string.incall_action_answer),
-                accessibilityDescription = stringResource(R.string.incall_cd_swipe_up_answer),
-                accentColor = ShieldActiveEmerald,
-                onConfirm = onAnswer,
-                onDragStateChanged = { isDragging, isReady ->
-                    activePrompt = when {
-                        !isDragging -> ActiveSwipePrompt.IDLE
-                        isReady -> ActiveSwipePrompt.READY_ANSWER
-                        else -> ActiveSwipePrompt.DRAGGING_ANSWER
-                    }
-                },
-                trackTestTag = "incall_answer_swipe_track",
-                handleTestTag = "incall_answer_button"
-            )
-        }
-    }
-}
+            val promptState = when {
+                decision == HorizontalSwipeDecision.END_CALL -> HorizontalSwipePrompt.READY_END
+                decision == HorizontalSwipeDecision.ACCEPT_CALL -> HorizontalSwipePrompt.READY_ACCEPT
+                isDragging && signedProgress < -0.05f -> HorizontalSwipePrompt.DRAGGING_END
+                isDragging && signedProgress > 0.05f -> HorizontalSwipePrompt.DRAGGING_ACCEPT
+                else -> HorizontalSwipePrompt.IDLE
+            }
 
-@Composable
-private fun SwipeUpCallActionSlider(
-    icon: ImageVector,
-    label: String,
-    accessibilityDescription: String,
-    accentColor: Color,
-    onConfirm: () -> Unit,
-    onDragStateChanged: (isDragging: Boolean, isReadyToConfirm: Boolean) -> Unit,
-    trackTestTag: String,
-    handleTestTag: String
-) {
-    val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
-    val currentOnConfirm by rememberUpdatedState(onConfirm)
-    val currentOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
+            val promptText = when (promptState) {
+                HorizontalSwipePrompt.IDLE -> stringResource(R.string.incall_swipe_horizontal_hint)
+                HorizontalSwipePrompt.DRAGGING_END -> stringResource(R.string.incall_swipe_left_end_prompt)
+                HorizontalSwipePrompt.READY_END -> stringResource(R.string.incall_release_to_reject)
+                HorizontalSwipePrompt.DRAGGING_ACCEPT -> stringResource(R.string.incall_swipe_right_accept_prompt)
+                HorizontalSwipePrompt.READY_ACCEPT -> stringResource(R.string.incall_release_to_answer)
+            }
 
-    val maxTravelPx = remember(density) {
-        with(density) {
-            (SWIPE_TRACK_HEIGHT - SWIPE_HANDLE_SIZE - SWIPE_TRACK_VERTICAL_PADDING * 2).toPx()
-        }
-    }
+            val promptTint = when (promptState) {
+                HorizontalSwipePrompt.READY_END -> CrimsonError
+                HorizontalSwipePrompt.READY_ACCEPT -> ShieldActiveEmerald
+                else -> Color.White.copy(alpha = 0.88f)
+            }
 
-    val offsetY = remember { Animatable(0f) }
-    var isDragging by remember { mutableStateOf(false) }
-    var isCommitted by remember { mutableStateOf(false) }
-    var crossedThreshold by remember { mutableStateOf(false) }
+            val handleColor = when {
+                signedProgress < 0f -> lerp(centerIdleAccent, CrimsonError, endProgress)
+                signedProgress > 0f -> lerp(centerIdleAccent, ShieldActiveEmerald, acceptProgress)
+                else -> centerIdleAccent
+            }
 
-    val progress = computeSwipeUpProgress(offsetY.value, maxTravelPx)
-    val isReady = progress >= SWIPE_UP_CONFIRM_THRESHOLD
+            val trackBorderColor = when {
+                decision == HorizontalSwipeDecision.END_CALL -> CrimsonError.copy(alpha = 0.90f)
+                decision == HorizontalSwipeDecision.ACCEPT_CALL -> ShieldActiveEmerald.copy(alpha = 0.90f)
+                endProgress > 0.08f -> CrimsonError.copy(alpha = 0.30f + 0.50f * endProgress)
+                acceptProgress > 0.08f -> ShieldActiveEmerald.copy(alpha = 0.30f + 0.50f * acceptProgress)
+                else -> Color.White.copy(alpha = 0.22f)
+            }
 
-    // Gentle idle animations inviting the user to swipe upward
-    val infiniteTransition = rememberInfiniteTransition(label = "swipe_up_idle_$label")
-    val idleBounceDp by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = -8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "idle_bounce_$label"
-    )
-    val chevronWave by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "chevron_wave_$label"
-    )
+            val endLabel = stringResource(R.string.incall_action_reject)
+            val acceptLabel = stringResource(R.string.incall_action_accept)
+            val endCd = stringResource(R.string.incall_cd_swipe_left_end)
+            val acceptCd = stringResource(R.string.incall_cd_swipe_right_accept)
+            val centerHandleCd = stringResource(R.string.incall_cd_center_call_handle)
 
-    val handleOffsetPx = if (!isDragging && !isCommitted) {
-        with(density) { idleBounceDp.dp.toPx() }
-    } else {
-        offsetY.value
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .width(SWIPE_TRACK_WIDTH)
-                .height(SWIPE_TRACK_HEIGHT)
-                .clip(RoundedCornerShape(999.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = 0.14f + 0.30f * progress),
-                            Color.White.copy(alpha = 0.08f + 0.08f * progress),
-                            accentColor.copy(alpha = 0.10f + 0.16f * progress)
-                        )
-                    )
-                )
-                .border(
-                    width = if (isReady) 2.dp else 1.25.dp,
-                    color = accentColor.copy(alpha = if (isReady) 0.90f else 0.34f + 0.40f * progress),
-                    shape = RoundedCornerShape(999.dp)
-                )
-                .pointerInput(maxTravelPx) {
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            if (isCommitted) return@detectVerticalDragGestures
-                            isDragging = true
-                            crossedThreshold = false
-                            currentOnDragStateChanged(true, false)
-                        },
-                        onVerticalDrag = { change, dragAmount ->
-                            if (isCommitted) return@detectVerticalDragGestures
-                            change.consume()
-                            val nextOffset = (offsetY.value + dragAmount).coerceIn(-maxTravelPx, 0f)
-                            val readyNow = isSwipeUpConfirmed(nextOffset, maxTravelPx)
-                            if (readyNow && !crossedThreshold) {
-                                crossedThreshold = true
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            } else if (!readyNow && crossedThreshold) {
-                                crossedThreshold = false
-                            }
-                            currentOnDragStateChanged(true, readyNow)
-                            coroutineScope.launch {
-                                offsetY.snapTo(nextOffset)
-                            }
-                        },
-                        onDragEnd = {
-                            if (isCommitted) return@detectVerticalDragGestures
-                            if (isSwipeUpConfirmed(offsetY.value, maxTravelPx)) {
-                                isCommitted = true
-                                isDragging = false
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                coroutineScope.launch {
-                                    offsetY.animateTo(
-                                        targetValue = -maxTravelPx,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                                    )
-                                    currentOnConfirm()
-                                }
-                            } else {
-                                isDragging = false
-                                crossedThreshold = false
-                                currentOnDragStateChanged(false, false)
-                                coroutineScope.launch {
-                                    offsetY.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMedium
-                                        )
-                                    )
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            if (isCommitted) return@detectVerticalDragGestures
-                            isDragging = false
-                            crossedThreshold = false
-                            currentOnDragStateChanged(false, false)
-                            coroutineScope.launch {
-                                offsetY.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMedium
-                                    )
-                                )
-                            }
-                        }
-                    )
-                }
-                .semantics(mergeDescendants = true) {
-                    contentDescription = accessibilityDescription
-                    onClick(label = label) {
-                        if (!isCommitted) {
-                            isCommitted = true
-                            currentOnConfirm()
-                        }
-                        true
-                    }
-                }
-                .testTag(trackTestTag)
-        ) {
-            // Top target halo that illuminates when the user nears the confirm threshold
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = SWIPE_TRACK_VERTICAL_PADDING)
-                    .size(SWIPE_HANDLE_SIZE)
-                    .clip(CircleShape)
-                    .background(
-                        accentColor.copy(alpha = if (isReady) 0.34f else 0.08f * progress)
-                    )
-            )
-
-            // Animated upward chevron indicators (fade out smoothly as the handle rises over them)
             Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 22.dp)
-                    .alpha((1f - progress * 1.4f).coerceIn(0f, 1f)),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy((-10).dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                for (step in 2 downTo 0) {
-                    val distance = kotlin.math.abs(chevronWave - step.toFloat())
-                    val chevronAlpha = (1f - (distance / 1.4f)).coerceIn(0.22f, 0.95f)
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowUp,
-                        contentDescription = null,
-                        tint = accentColor.copy(alpha = chevronAlpha),
-                        modifier = Modifier.size(26.dp)
+                // Status Prompt Pill
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = when (promptState) {
+                        HorizontalSwipePrompt.READY_END -> CrimsonError.copy(alpha = 0.22f)
+                        HorizontalSwipePrompt.READY_ACCEPT -> ShieldActiveEmerald.copy(alpha = 0.22f)
+                        else -> Color.White.copy(alpha = 0.10f)
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = when (promptState) {
+                            HorizontalSwipePrompt.READY_END -> CrimsonError.copy(alpha = 0.65f)
+                            HorizontalSwipePrompt.READY_ACCEPT -> ShieldActiveEmerald.copy(alpha = 0.65f)
+                            else -> Color.White.copy(alpha = 0.18f)
+                        }
                     )
+                ) {
+                    AnimatedContent(
+                        targetState = promptText,
+                        label = "incoming_horizontal_prompt"
+                    ) { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = promptTint,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag("incall_swipe_hint_text")
+                        )
+                    }
                 }
-            }
 
-            // Draggable circular Answer / Reject handle
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(vertical = SWIPE_TRACK_VERTICAL_PADDING),
-                contentAlignment = Alignment.BottomCenter
-            ) {
+                // Horizontal Glass Capsule Track with Center Call Button
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(x = 0, y = handleOffsetPx.roundToInt()) }
-                        .scale(1f + 0.07f * progress)
-                        .size(SWIPE_HANDLE_SIZE)
-                        .clip(CircleShape)
-                        .background(accentColor)
-                        .border(
-                            width = if (isReady) 2.5.dp else 1.5.dp,
-                            color = Color.White.copy(alpha = if (isReady) 0.92f else 0.35f),
-                            shape = CircleShape
+                        .fillMaxWidth()
+                        .height(SWIPE_TRACK_HEIGHT)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    CrimsonError.copy(alpha = 0.16f + 0.34f * endProgress),
+                                    Color.White.copy(alpha = 0.10f),
+                                    ShieldActiveEmerald.copy(alpha = 0.16f + 0.34f * acceptProgress)
+                                )
+                            )
                         )
-                        .testTag(handleTestTag),
+                        .border(
+                            width = if (decision != HorizontalSwipeDecision.NONE) 2.dp else 1.25.dp,
+                            color = trackBorderColor,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .pointerInput(maxTravelPx) {
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    if (isCommitted) return@detectHorizontalDragGestures
+                                    isDragging = true
+                                    lastThresholdDecision = HorizontalSwipeDecision.NONE
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    if (isCommitted) return@detectHorizontalDragGestures
+                                    change.consume()
+                                    val nextOffset = (offsetX.value + dragAmount)
+                                        .coerceIn(-maxTravelPx, maxTravelPx)
+                                    val nextDecision = resolveHorizontalSwipeDecision(nextOffset, maxTravelPx)
+                                    if (nextDecision != HorizontalSwipeDecision.NONE &&
+                                        nextDecision != lastThresholdDecision
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    lastThresholdDecision = nextDecision
+                                    coroutineScope.launch {
+                                        offsetX.snapTo(nextOffset)
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (isCommitted) return@detectHorizontalDragGestures
+                                    when (resolveHorizontalSwipeDecision(offsetX.value, maxTravelPx)) {
+                                        HorizontalSwipeDecision.END_CALL -> {
+                                            isCommitted = true
+                                            isDragging = false
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            coroutineScope.launch {
+                                                offsetX.animateTo(
+                                                    targetValue = -maxTravelPx,
+                                                    animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                                )
+                                                currentOnReject()
+                                            }
+                                        }
+                                        HorizontalSwipeDecision.ACCEPT_CALL -> {
+                                            isCommitted = true
+                                            isDragging = false
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            coroutineScope.launch {
+                                                offsetX.animateTo(
+                                                    targetValue = maxTravelPx,
+                                                    animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                                )
+                                                currentOnAnswer()
+                                            }
+                                        }
+                                        HorizontalSwipeDecision.NONE -> {
+                                            isDragging = false
+                                            lastThresholdDecision = HorizontalSwipeDecision.NONE
+                                            coroutineScope.launch {
+                                                offsetX.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = spring(
+                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                        stiffness = Spring.StiffnessMedium
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    if (isCommitted) return@detectHorizontalDragGestures
+                                    isDragging = false
+                                    lastThresholdDecision = HorizontalSwipeDecision.NONE
+                                    coroutineScope.launch {
+                                        offsetX.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        .testTag("incall_horizontal_swipe_track"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp)
+                    // Left Endpoint (End Call target + accessibility click)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 14.dp)
+                            .size(SWIPE_ENDPOINT_SIZE)
+                            .scale(1f + 0.12f * endProgress)
+                            .clip(CircleShape)
+                            .background(
+                                CrimsonError.copy(
+                                    alpha = if (decision == HorizontalSwipeDecision.END_CALL) {
+                                        0.42f
+                                    } else {
+                                        0.16f + 0.18f * endProgress
+                                    }
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = CrimsonError.copy(alpha = 0.45f + 0.45f * endProgress),
+                                shape = CircleShape
+                            )
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = endCd
+                                onClick(label = endLabel) {
+                                    if (!isCommitted) {
+                                        isCommitted = true
+                                        currentOnReject()
+                                    }
+                                    true
+                                }
+                            }
+                            .testTag("incall_decline_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CallEnd,
+                            contentDescription = null,
+                            tint = if (endProgress > 0.25f) Color.White else CrimsonError,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    // Animated Leftward Chevrons (between center button and left End target)
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 74.dp)
+                            .alpha((1f - abs(signedProgress) * 1.6f).coerceIn(0f, 1f)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((-10).dp)
+                    ) {
+                        for (step in 2 downTo 0) {
+                            val distance = abs(chevronWave - step.toFloat())
+                            val chevronAlpha = (1f - (distance / 1.4f)).coerceIn(0.20f, 0.90f)
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = null,
+                                tint = CrimsonError.copy(alpha = chevronAlpha),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    // Animated Rightward Chevrons (between center button and right Accept target)
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 74.dp)
+                            .alpha((1f - abs(signedProgress) * 1.6f).coerceIn(0f, 1f)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((-10).dp)
+                    ) {
+                        for (step in 0..2) {
+                            val distance = abs(chevronWave - step.toFloat())
+                            val chevronAlpha = (1f - (distance / 1.4f)).coerceIn(0.20f, 0.90f)
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = ShieldActiveEmerald.copy(alpha = chevronAlpha),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    // Right Endpoint (Accept Call target + accessibility click)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 14.dp)
+                            .size(SWIPE_ENDPOINT_SIZE)
+                            .scale(1f + 0.12f * acceptProgress)
+                            .clip(CircleShape)
+                            .background(
+                                ShieldActiveEmerald.copy(
+                                    alpha = if (decision == HorizontalSwipeDecision.ACCEPT_CALL) {
+                                        0.42f
+                                    } else {
+                                        0.16f + 0.18f * acceptProgress
+                                    }
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = ShieldActiveEmerald.copy(alpha = 0.45f + 0.45f * acceptProgress),
+                                shape = CircleShape
+                            )
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = acceptCd
+                                onClick(label = acceptLabel) {
+                                    if (!isCommitted) {
+                                        isCommitted = true
+                                        currentOnAnswer()
+                                    }
+                                    true
+                                }
+                            }
+                            .testTag("incall_answer_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = null,
+                            tint = if (acceptProgress > 0.25f) Color.White else ShieldActiveEmerald,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    // Center Draggable Call Button + Idle Breathing Halo
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = SWIPE_TRACK_HORIZONTAL_PADDING),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!isDragging && !isCommitted) {
+                            Box(
+                                modifier = Modifier
+                                    .size(SWIPE_HANDLE_SIZE)
+                                    .scale(idleGlowScale)
+                                    .clip(CircleShape)
+                                    .background(centerIdleAccent.copy(alpha = idleGlowAlpha))
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(x = offsetX.value.roundToInt(), y = 0) }
+                                .scale(1f + 0.08f * abs(signedProgress))
+                                .size(SWIPE_HANDLE_SIZE)
+                                .clip(CircleShape)
+                                .background(handleColor)
+                                .border(
+                                    width = if (decision != HorizontalSwipeDecision.NONE) 2.5.dp else 2.dp,
+                                    color = Color.White.copy(
+                                        alpha = if (decision != HorizontalSwipeDecision.NONE) 0.95f else 0.72f
+                                    ),
+                                    shape = CircleShape
+                                )
+                                .semantics {
+                                    contentDescription = centerHandleCd
+                                }
+                                .testTag("incall_center_call_handle"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (endProgress >= 0.35f) {
+                                    Icons.Rounded.CallEnd
+                                } else {
+                                    Icons.Rounded.Call
+                                },
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Clear Directional Endpoint Labels Beneath the Track
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = endLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = if (endProgress > 0.15f) {
+                            CrimsonError
+                        } else {
+                            Color.White.copy(alpha = 0.82f)
+                        },
+                        modifier = Modifier.testTag("incall_end_direction_label")
+                    )
+                    Text(
+                        text = acceptLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = if (acceptProgress > 0.15f) {
+                            ShieldActiveEmerald
+                        } else {
+                            Color.White.copy(alpha = 0.82f)
+                        },
+                        modifier = Modifier.testTag("incall_accept_direction_label")
                     )
                 }
             }
         }
-
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.SemiBold
-            ),
-            color = if (isReady) accentColor else Color.White.copy(alpha = 0.92f)
-        )
     }
 }
