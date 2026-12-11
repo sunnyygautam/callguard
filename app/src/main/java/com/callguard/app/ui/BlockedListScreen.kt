@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -156,7 +159,10 @@ internal fun BlockedListNavigationCard(
                     Text(
                         text = stringResource(R.string.blocked_list_card_title),
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -166,6 +172,8 @@ internal fun BlockedListNavigationCard(
                             text = stringResource(R.string.stat_active_rules, activeCount),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
@@ -257,47 +265,54 @@ internal fun BlockedListScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("blocked_list_back_button")
                     ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("blocked_list_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.blocked_list_back_cd),
-                                tint = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = stringResource(R.string.blocked_list_screen_title),
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = stringResource(R.string.blocked_list_screen_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.blocked_list_back_cd),
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.blocked_list_screen_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.blocked_list_screen_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        )
                     ) {
                         Text(
                             text = stringResource(R.string.stat_active_rules, uiState.activePrefixCount),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
@@ -511,38 +526,111 @@ private fun AddBlockedEntryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
-                    selected = isExactMode,
+                Surface(
                     onClick = { onMatchTypeSelected(BlockedMatchType.EXACT_NUMBER) },
-                    label = { Text(stringResource(R.string.blocked_list_mode_number)) },
-                    leadingIcon = {
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isExactMode) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = if (isExactMode) {
+                        null
+                    } else {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .testTag("mode_exact_number_chip")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Phone,
                             contentDescription = null,
+                            tint = if (isExactMode) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.size(16.dp)
                         )
-                    },
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.blocked_list_mode_number),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (isExactMode) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = { onMatchTypeSelected(BlockedMatchType.PREFIX) },
                     shape = RoundedCornerShape(12.dp),
+                    color = if (!isExactMode) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = if (!isExactMode) {
+                        null
+                    } else {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("mode_exact_number_chip")
-                )
-                FilterChip(
-                    selected = !isExactMode,
-                    onClick = { onMatchTypeSelected(BlockedMatchType.PREFIX) },
-                    label = { Text(stringResource(R.string.blocked_list_mode_prefix)) },
-                    leadingIcon = {
+                        .height(42.dp)
+                        .testTag("mode_prefix_chip")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Dialpad,
                             contentDescription = null,
+                            tint = if (!isExactMode) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.size(16.dp)
                         )
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("mode_prefix_chip")
-                )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.blocked_list_mode_prefix),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (!isExactMode) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             // Number / Prefix Text Field
@@ -554,7 +642,10 @@ private fun AddBlockedEntryCard(
                         text = stringResource(
                             if (isExactMode) R.string.blocked_list_label_number
                             else R.string.label_prefix_input
-                        )
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 placeholder = {
@@ -563,7 +654,9 @@ private fun AddBlockedEntryCard(
                             if (isExactMode) R.string.blocked_list_placeholder_number
                             else R.string.placeholder_prefix_input
                         ),
-                        style = PrefixMonoStyle.copy(fontWeight = FontWeight.Normal)
+                        style = PrefixMonoStyle.copy(fontWeight = FontWeight.Normal),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 leadingIcon = {
@@ -606,8 +699,22 @@ private fun AddBlockedEntryCard(
             OutlinedTextField(
                 value = labelInput,
                 onValueChange = onLabelChanged,
-                label = { Text(stringResource(R.string.label_reason_input)) },
-                placeholder = { Text(stringResource(R.string.placeholder_reason_input)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.label_reason_input),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.placeholder_reason_input),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.Label,
@@ -700,6 +807,7 @@ private fun AddBlockedEntryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BlockedListRuleRow(
     entity: BlockedPrefixEntity,
@@ -751,13 +859,13 @@ private fun BlockedListRuleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
                     .background(iconBg),
                 contentAlignment = Alignment.Center
@@ -766,37 +874,39 @@ private fun BlockedListRuleRow(
                     imageVector = if (entity.isExactNumber) Icons.Rounded.Phone else Icons.Rounded.Block,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Full phone number or prefix gets the entire column width without badge crowding
+                Text(
+                    text = entity.prefixString,
+                    style = PrefixMonoStyle,
+                    color = if (entity.isActive) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = entity.prefixString,
-                        style = PrefixMonoStyle,
-                        color = if (entity.isActive) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = if (entity.isExactNumber) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
                             MaterialTheme.colorScheme.secondaryContainer
-                        }
+                        },
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     ) {
                         Text(
                             text = stringResource(
@@ -809,35 +919,20 @@ private fun BlockedListRuleRow(
                             } else {
                                 MaterialTheme.colorScheme.onSecondaryContainer
                             },
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
-                }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = entity.label.ifBlank {
-                            stringResource(
-                                if (entity.isExactNumber) R.string.blocked_list_default_number_label
-                                else R.string.default_rule_label
-                            )
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = if (entity.isActive) {
                             MaterialTheme.colorScheme.errorContainer
                         } else {
                             MaterialTheme.colorScheme.surfaceVariant
-                        }
+                        },
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     ) {
                         Text(
                             text = stringResource(
@@ -850,36 +945,56 @@ private fun BlockedListRuleRow(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    if (entity.label.isNotBlank()) {
+                        Text(
+                            text = entity.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
                     }
                 }
             }
 
-            Switch(
-                checked = entity.isActive,
-                onCheckedChange = onToggleActive,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary
-                ),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .semantics { contentDescription = toggleCd }
-                    .testTag("prefix_switch_${entity.id}")
-            )
-
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("prefix_delete_${entity.id}")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = stringResource(R.string.cd_delete_prefix, entity.prefixString),
-                    tint = MaterialTheme.colorScheme.error
+                Switch(
+                    checked = entity.isActive,
+                    onCheckedChange = onToggleActive,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier
+                        .scale(0.86f)
+                        .minimumInteractiveComponentSize()
+                        .semantics { contentDescription = toggleCd }
+                        .testTag("prefix_switch_${entity.id}")
                 )
+
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("prefix_delete_${entity.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = stringResource(R.string.cd_delete_prefix, entity.prefixString),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

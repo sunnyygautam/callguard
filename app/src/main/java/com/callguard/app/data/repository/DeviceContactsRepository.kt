@@ -17,7 +17,10 @@ data class DeviceContactEntry(
     val id: Long,
     val displayName: String,
     val phoneNumber: String,
-    val normalizedNumber: String
+    val normalizedNumber: String,
+    val isStarred: Boolean = false,
+    val photoThumbnailUri: String? = null,
+    val phoneTypeLabel: String = "Mobile"
 )
 
 /**
@@ -133,7 +136,11 @@ class DeviceContactsRepository(
             val projection = arrayOf(
                 ContactsContract.CommonDataKinds.Phone._ID,
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
-                ContactsContract.CommonDataKinds.Phone.NUMBER
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.STARRED,
+                ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
+                ContactsContract.CommonDataKinds.Phone.TYPE,
+                ContactsContract.CommonDataKinds.Phone.LABEL
             )
 
             val results = mutableListOf<DeviceContactEntry>()
@@ -156,6 +163,18 @@ class DeviceContactsRepository(
                     val numberIdx = cursor.getColumnIndexOrThrow(
                         ContactsContract.CommonDataKinds.Phone.NUMBER
                     )
+                    val starredIdx = cursor.getColumnIndex(
+                        ContactsContract.CommonDataKinds.Phone.STARRED
+                    )
+                    val photoIdx = cursor.getColumnIndex(
+                        ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
+                    )
+                    val typeIdx = cursor.getColumnIndex(
+                        ContactsContract.CommonDataKinds.Phone.TYPE
+                    )
+                    val labelIdx = cursor.getColumnIndex(
+                        ContactsContract.CommonDataKinds.Phone.LABEL
+                    )
 
                     while (cursor.moveToNext() && results.size < limit) {
                         val rawNumber = cursor.getString(numberIdx).orEmpty().trim()
@@ -167,12 +186,28 @@ class DeviceContactsRepository(
                         val dedupeKey = "${displayName.lowercase()}|${normalized.ifEmpty { rawNumber }}"
                         if (!seenKeys.add(dedupeKey)) continue
 
+                        val isStarred = starredIdx >= 0 && cursor.getInt(starredIdx) == 1
+                        val photoUri = if (photoIdx >= 0) {
+                            cursor.getString(photoIdx)?.takeIf { it.isNotBlank() }
+                        } else {
+                            null
+                        }
+                        val phoneType = if (typeIdx >= 0) {
+                            cursor.getInt(typeIdx)
+                        } else {
+                            ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                        }
+                        val customLabel = if (labelIdx >= 0) cursor.getString(labelIdx) else null
+
                         results.add(
                             DeviceContactEntry(
                                 id = cursor.getLong(idIdx),
                                 displayName = displayName,
                                 phoneNumber = rawNumber,
-                                normalizedNumber = normalized
+                                normalizedNumber = normalized,
+                                isStarred = isStarred,
+                                photoThumbnailUri = photoUri,
+                                phoneTypeLabel = resolvePhoneTypeLabel(phoneType, customLabel)
                             )
                         )
                     }
@@ -235,7 +270,11 @@ class DeviceContactsRepository(
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone._ID,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
-            ContactsContract.CommonDataKinds.Phone.NUMBER
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.STARRED,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
+            ContactsContract.CommonDataKinds.Phone.TYPE,
+            ContactsContract.CommonDataKinds.Phone.LABEL
         )
         try {
             context.contentResolver.query(
@@ -252,6 +291,12 @@ class DeviceContactsRepository(
                 val numberIdx = cursor.getColumnIndexOrThrow(
                     ContactsContract.CommonDataKinds.Phone.NUMBER
                 )
+                val starredIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.STARRED)
+                val photoIdx = cursor.getColumnIndex(
+                    ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
+                )
+                val typeIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
+                val labelIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LABEL)
 
                 var scanned = 0
                 val maxScan = 3_000
@@ -279,12 +324,28 @@ class DeviceContactsRepository(
                     val dedupeKey = "${displayName.lowercase()}|${normalized.ifEmpty { rawNumber }}"
                     if (!seenKeys.add(dedupeKey)) continue
 
+                    val isStarred = starredIdx >= 0 && cursor.getInt(starredIdx) == 1
+                    val photoUri = if (photoIdx >= 0) {
+                        cursor.getString(photoIdx)?.takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    }
+                    val phoneType = if (typeIdx >= 0) {
+                        cursor.getInt(typeIdx)
+                    } else {
+                        ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                    }
+                    val customLabel = if (labelIdx >= 0) cursor.getString(labelIdx) else null
+
                     results.add(
                         DeviceContactEntry(
                             id = cursor.getLong(idIdx),
                             displayName = displayName,
                             phoneNumber = rawNumber,
-                            normalizedNumber = normalized
+                            normalizedNumber = normalized,
+                            isStarred = isStarred,
+                            photoThumbnailUri = photoUri,
+                            phoneTypeLabel = resolvePhoneTypeLabel(phoneType, customLabel)
                         )
                     )
                 }
@@ -309,7 +370,11 @@ class DeviceContactsRepository(
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone._ID,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
-            ContactsContract.CommonDataKinds.Phone.NUMBER
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.STARRED,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
+            ContactsContract.CommonDataKinds.Phone.TYPE,
+            ContactsContract.CommonDataKinds.Phone.LABEL
         )
         try {
             context.contentResolver.query(
@@ -326,6 +391,12 @@ class DeviceContactsRepository(
                 val numberIdx = cursor.getColumnIndexOrThrow(
                     ContactsContract.CommonDataKinds.Phone.NUMBER
                 )
+                val starredIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.STARRED)
+                val photoIdx = cursor.getColumnIndex(
+                    ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
+                )
+                val typeIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
+                val labelIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LABEL)
 
                 while (cursor.moveToNext() && results.size < limit) {
                     val rawNumber = cursor.getString(numberIdx).orEmpty().trim()
@@ -337,12 +408,28 @@ class DeviceContactsRepository(
                     val dedupeKey = "${displayName.lowercase()}|${normalized.ifEmpty { rawNumber }}"
                     if (!seenKeys.add(dedupeKey)) continue
 
+                    val isStarred = starredIdx >= 0 && cursor.getInt(starredIdx) == 1
+                    val photoUri = if (photoIdx >= 0) {
+                        cursor.getString(photoIdx)?.takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    }
+                    val phoneType = if (typeIdx >= 0) {
+                        cursor.getInt(typeIdx)
+                    } else {
+                        ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                    }
+                    val customLabel = if (labelIdx >= 0) cursor.getString(labelIdx) else null
+
                     results.add(
                         DeviceContactEntry(
                             id = cursor.getLong(idIdx),
                             displayName = displayName,
                             phoneNumber = rawNumber,
-                            normalizedNumber = normalized
+                            normalizedNumber = normalized,
+                            isStarred = isStarred,
+                            photoThumbnailUri = photoUri,
+                            phoneTypeLabel = resolvePhoneTypeLabel(phoneType, customLabel)
                         )
                     )
                 }
@@ -352,6 +439,14 @@ class DeviceContactsRepository(
         } catch (_: Exception) {
             // Ignore malformed URI edge cases
         }
+    }
+
+    private fun resolvePhoneTypeLabel(type: Int, customLabel: String?): String {
+        return ContactsContract.CommonDataKinds.Phone.getTypeLabel(
+            context.resources,
+            type,
+            customLabel
+        )?.toString()?.takeIf { it.isNotBlank() } ?: "Phone"
     }
 
     /**

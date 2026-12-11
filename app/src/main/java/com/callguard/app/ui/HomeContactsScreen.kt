@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,16 +18,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,18 +36,14 @@ import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.PhoneDisabled
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -55,30 +52,30 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -86,24 +83,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.callguard.app.R
 import com.callguard.app.data.local.BlockedPrefixEntity
 import com.callguard.app.data.repository.DeviceCallLogEntry
 import com.callguard.app.data.repository.DeviceCallType
 import com.callguard.app.data.repository.DeviceContactEntry
-import com.callguard.app.ml.CallerCategory
-import com.callguard.app.ml.CallerCategoryResult
 import com.callguard.app.ml.SpamMlAnalysisResult
+import com.callguard.app.ml.SpamRiskTier
 import com.callguard.app.telecom.PhoneNumberMatcher
 import com.callguard.app.ui.theme.PrefixMonoStyle
 import com.callguard.app.ui.theme.ShieldActiveEmerald
 import com.callguard.app.ui.theme.ShieldWarningAmber
+import kotlinx.coroutines.delay
 
 /**
- * Google Phone–inspired Home tab featuring a single top "Search contacts by name or number"
- * pill bar, followed directly by All / Incoming / Outgoing / Missed tabs and Recent Call History.
- * Matching contacts appear only while actively searching—never cluttering the idle home view.
+ * Material 3 Expressive Home screen matching the attached screenshots:
+ * - Clean top pill "Search contacts" bar (tapping opens full-screen Search overlay)
+ * - Rounded-rectangle filter chips (All, Missed, Contacts, Non-spam, Incoming, Outgoing)
+ * - Collapsible Favourites avatar carousel with "View contacts" pill
+ * - Date-grouped call history under Today, Yesterday, and Older headers in segmented cards
+ * - Live relative recent call timestamps ("3 min. ago", "12:11", "Thu, 20:58")
  */
 @Composable
 internal fun HomeContactsScreen(
@@ -121,14 +122,25 @@ internal fun HomeContactsScreen(
     onOpenContactDetailFromContact: (DeviceContactEntry) -> Unit,
     onOpenContactDetailFromNumber: (String, String?) -> Unit,
     onCloseContactDetail: () -> Unit,
+    onToggleFavourite: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var pendingCallNumber by remember { mutableStateOf<String?>(null) }
     var pendingDeleteCallEntry by remember { mutableStateOf<DeviceCallLogEntry?>(null) }
-    var inspectedSpamItem by remember {
-        mutableStateOf<InspectedSpamNumber?>(null)
+    var inspectedSpamItem by remember { mutableStateOf<InspectedSpamNumber?>(null) }
+    var isSearchOverlayOpen by rememberSaveable { mutableStateOf(false) }
+    var isAllContactsBrowserOpen by rememberSaveable { mutableStateOf(false) }
+    var isFavouritesExpanded by rememberSaveable { mutableStateOf(true) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    // Refresh relative call timestamps ("3 min. ago") once per minute while Home is visible
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMillis = System.currentTimeMillis()
+        }
     }
 
     val callPhonePermissionLauncher = rememberLauncherForActivityResult(
@@ -211,27 +223,53 @@ internal fun HomeContactsScreen(
     }
 
     val unifiedSearchQuery = uiState.contactsSearchQuery
-    val isSearching = unifiedSearchQuery.isNotBlank()
-
     val onUnifiedSearchChanged: (String) -> Unit = { query ->
         onContactsSearchChanged(query)
         onCallHistorySearchChanged(query)
     }
 
-    val searchedContacts = uiState.searchedContacts
-    val searchedNumberAnalysis = uiState.searchedNumberMlAnalysis
-    val searchedNumberBlockedRule = uiState.searchedNumberBlockedRule
+    val contactsByNormalized = remember(uiState.deviceContacts) {
+        buildMap<String, DeviceContactEntry> {
+            for (contact in uiState.deviceContacts) {
+                val key = contact.normalizedNumber.ifBlank { contact.phoneNumber }
+                if (key.isNotEmpty()) {
+                    putIfAbsent(key, contact)
+                }
+            }
+        }
+    }
+
+    val favourites = remember(
+        uiState.deviceContacts,
+        uiState.deviceCallLogs,
+        uiState.spamBlockerSettings.pinnedFavouriteNumbers
+    ) {
+        FavouritesResolver.buildFavourites(
+            contacts = uiState.deviceContacts,
+            recentCalls = uiState.deviceCallLogs,
+            pinnedNumbers = uiState.spamBlockerSettings.pinnedFavouriteNumbers
+        )
+    }
 
     val filteredCalls = remember(
         uiState.deviceCallLogs,
         uiState.callHistoryFilter,
-        unifiedSearchQuery
+        contactsByNormalized,
+        uiState.callHistoryCarrierTreatments,
+        uiState.callHistoryMlScores
     ) {
         filterDeviceCallLogs(
             logs = uiState.deviceCallLogs,
             filter = uiState.callHistoryFilter,
-            searchQuery = unifiedSearchQuery
+            searchQuery = "",
+            savedContactNormalizedNumbers = contactsByNormalized.keys,
+            carrierTreatments = uiState.callHistoryCarrierTreatments,
+            mlScores = uiState.callHistoryMlScores
         )
+    }
+
+    val groupedCalls = remember(filteredCalls, nowMillis) {
+        CallHistoryGrouper.groupByDateSection(filteredCalls, nowMillis)
     }
 
     inspectedSpamItem?.let { inspected ->
@@ -263,8 +301,56 @@ internal fun HomeContactsScreen(
         return
     }
 
+    // Full-screen Search or "View contacts" overlay matching Image 1
+    if (isSearchOverlayOpen || isAllContactsBrowserOpen || unifiedSearchQuery.isNotBlank()) {
+        val overlayContacts = if (unifiedSearchQuery.isBlank()) {
+            uiState.deviceContacts
+        } else {
+            uiState.searchedContacts
+        }
+        HomeSearchOverlay(
+            query = unifiedSearchQuery,
+            autoFocus = isSearchOverlayOpen && !isAllContactsBrowserOpen,
+            showFavouriteToggles = isAllContactsBrowserOpen,
+            contactsToDisplay = overlayContacts,
+            pinnedFavouriteNumbers = uiState.spamBlockerSettings.pinnedFavouriteNumbers,
+            isSearchingContacts = uiState.isSearchingContacts,
+            hasContactsPermission = uiState.hasContactsPermission,
+            searchedNumberAnalysis = uiState.searchedNumberMlAnalysis,
+            searchedNumberBlockedRule = uiState.searchedNumberBlockedRule,
+            onQueryChanged = onUnifiedSearchChanged,
+            onClose = {
+                isSearchOverlayOpen = false
+                isAllContactsBrowserOpen = false
+                if (unifiedSearchQuery.isNotBlank()) {
+                    onUnifiedSearchChanged("")
+                }
+            },
+            onRequestContactsPermission = {
+                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+            },
+            onOpenContactDetails = onOpenContactDetailFromContact,
+            onOpenNumberDetails = onOpenContactDetailFromNumber,
+            onInspectNumberMl = { number, contactName, analysis ->
+                inspectedSpamItem = InspectedSpamNumber(
+                    displayTitle = contactName ?: number,
+                    phoneNumber = number,
+                    analysis = analysis,
+                    contactName = contactName
+                )
+            },
+            onCallNumber = ::initiateCall,
+            onBlockNumber = onQuickBlockNumber,
+            onToggleFavourite = { contact -> onToggleFavourite(contact.phoneNumber) },
+            modifier = modifier
+        )
+        return
+    }
+
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -272,339 +358,156 @@ internal fun HomeContactsScreen(
                 .widthIn(max = 600.dp)
                 .fillMaxSize()
                 .testTag("home_lazy_column"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            // Google Phone–style Top Pill Search Bar ("Search contacts by name or number…")
+            // Pill "Search contacts" Bar
             item(key = "home_search_bar") {
-                OutlinedTextField(
-                    value = unifiedSearchQuery,
-                    onValueChange = onUnifiedSearchChanged,
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.contacts_search_placeholder),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    trailingIcon = {
-                        if (isSearching) {
-                            IconButton(
-                                onClick = { onUnifiedSearchChanged("") },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("contacts_search_clear")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = stringResource(R.string.cd_clear_input)
-                                )
-                            }
-                        } else {
-                            IconButton(
-                                onClick = {
-                                    onRefreshContacts()
-                                    onRefreshCallHistory()
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("refresh_call_history_button")
-                            ) {
-                                if (uiState.isLoadingCallHistory || uiState.isLoadingContacts) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = stringResource(R.string.call_history_refresh_cd),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    HomeSearchPillBar(
+                        isRefreshing = uiState.isLoadingCallHistory || uiState.isLoadingContacts,
+                        onOpenSearch = { isSearchOverlayOpen = true },
+                        onRefresh = {
+                            onRefreshContacts()
+                            onRefreshCallHistory()
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("contacts_search_input")
-                )
+                    )
+                }
             }
 
-            // All / Incoming / Outgoing / Missed Filter Tabs directly under Search
+            // Rounded-rectangle Filter Chips (All, Missed, Contacts, Non-spam, Incoming, Outgoing)
             item(key = "home_filter_tabs") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CallHistoryFilter.entries.forEach { filter ->
                         val labelRes = when (filter) {
                             CallHistoryFilter.ALL -> R.string.call_history_filter_all
+                            CallHistoryFilter.MISSED -> R.string.call_history_filter_missed
+                            CallHistoryFilter.CONTACTS -> R.string.call_history_filter_contacts
+                            CallHistoryFilter.NON_SPAM -> R.string.call_history_filter_non_spam
                             CallHistoryFilter.INCOMING -> R.string.call_history_filter_incoming
                             CallHistoryFilter.OUTGOING -> R.string.call_history_filter_outgoing
-                            CallHistoryFilter.MISSED -> R.string.call_history_filter_missed
                         }
-                        FilterChip(
+                        HomeFilterChip(
+                            label = stringResource(labelRes),
                             selected = uiState.callHistoryFilter == filter,
                             onClick = { onCallHistoryFilterSelected(filter) },
-                            label = { Text(stringResource(labelRes)) },
-                            shape = RoundedCornerShape(999.dp),
                             modifier = Modifier.testTag("call_filter_${filter.name.lowercase()}")
                         )
                     }
                 }
             }
 
-            // Show live Number Search Result & Phone Contacts ONLY while the user is actively searching
-            if (isSearching) {
-                if (searchedNumberAnalysis != null) {
-                    val trimmedNumber = unifiedSearchQuery.trim()
-                    val matchedContact = searchedContacts.firstOrNull {
-                        PhoneNumberMatcher.normalize(it.phoneNumber) ==
-                            PhoneNumberMatcher.normalize(trimmedNumber)
-                    } ?: searchedContacts.firstOrNull()
-
-                    item(key = "home_number_search_result_header") {
-                        Text(
-                            text = stringResource(R.string.home_search_number_result_header),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    item(key = "home_number_search_result_card") {
-                        NumberSearchResultCard(
-                            searchedNumber = trimmedNumber,
-                            matchedContact = matchedContact,
-                            blockedRule = searchedNumberBlockedRule,
-                            mlAnalysis = searchedNumberAnalysis,
-                            onOpenDetails = {
-                                onOpenContactDetailFromNumber(
-                                    trimmedNumber,
-                                    matchedContact?.displayName
-                                )
-                            },
-                            onInspectMlScore = {
-                                inspectedSpamItem = InspectedSpamNumber(
-                                    displayTitle = matchedContact?.displayName ?: trimmedNumber,
-                                    phoneNumber = trimmedNumber,
-                                    analysis = searchedNumberAnalysis,
-                                    contactName = matchedContact?.displayName
-                                )
-                            },
-                            onCall = { initiateCall(trimmedNumber) },
-                            onBlock = {
-                                onQuickBlockNumber(trimmedNumber, matchedContact?.displayName)
-                            }
-                        )
-                    }
-                }
-
-                if (!uiState.hasContactsPermission) {
-                    item(key = "search_contacts_permission_banner") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.contacts_permission_title),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = {
-                                        contactsPermissionLauncher.launch(
-                                            Manifest.permission.READ_CONTACTS
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("grant_contacts_button")
-                                ) {
-                                    Text(text = stringResource(R.string.backup_btn_allow_contacts))
-                                }
-                            }
-                        }
-                    }
-                } else if (uiState.isSearchingContacts || searchedContacts.isNotEmpty()) {
-                    item(key = "search_contacts_matches_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.home_search_contacts_header,
-                                    searchedContacts.size
-                                ),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (uiState.isSearchingContacts) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.home_search_contacts_fetching),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    items(
-                        items = searchedContacts,
-                        key = { "contact_${it.id}" }
-                    ) { contact ->
-                        DeviceContactRow(
-                            contact = contact,
-                            searchQuery = unifiedSearchQuery,
-                            onOpenDetails = { onOpenContactDetailFromContact(contact) },
-                            onCall = { initiateCall(contact.phoneNumber) },
-                            onBlockPrefix = {
-                                onQuickBlockNumber(contact.phoneNumber, contact.displayName)
-                            },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
-                }
+            // Collapsible Favourites Strip + "View contacts" Pill
+            item(key = "home_favourites") {
+                HomeFavouritesSection(
+                    favourites = favourites,
+                    hasContactsPermission = uiState.hasContactsPermission,
+                    isExpanded = isFavouritesExpanded,
+                    onToggleExpanded = { isFavouritesExpanded = !isFavouritesExpanded },
+                    onViewContacts = {
+                        isAllContactsBrowserOpen = true
+                        onRefreshContacts()
+                    },
+                    onGrantContactsPermission = {
+                        contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    },
+                    onCallFavourite = { contact -> initiateCall(contact.phoneNumber) },
+                    onOpenFavouriteDetail = onOpenContactDetailFromContact
+                )
             }
 
-            // Recent Call History Section Header + Swipe Gesture Hint
-            if (!isSearching || filteredCalls.isNotEmpty() || !uiState.hasCallLogPermission) {
-                item(key = "call_history_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = stringResource(R.string.call_history_header),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (uiState.hasCallLogPermission && filteredCalls.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.call_history_swipe_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Recent Call History Permission Gate / Empty / Swipeable Rows
+            // Call History Permission Gate / Empty / Today-Yesterday-Older Grouped Rows
             if (!uiState.hasCallLogPermission) {
                 item(key = "call_log_permission_card") {
-                    CallLogPermissionCard(
-                        onGrantPermission = {
-                            callLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
-                        }
-                    )
-                }
-            } else if (filteredCalls.isEmpty() && !uiState.isLoadingCallHistory) {
-                if (!isSearching) {
-                    item(key = "empty_device_call_history") {
-                        EmptyDeviceCallHistoryCard()
-                    }
-                } else if (
-                    searchedContacts.isEmpty() &&
-                    searchedNumberAnalysis == null &&
-                    !uiState.isSearchingContacts
-                ) {
-                    item(key = "empty_device_call_history") {
-                        EmptySearchCard(
-                            title = stringResource(R.string.call_history_search_empty_title),
-                            body = stringResource(
-                                R.string.call_history_search_empty_body,
-                                unifiedSearchQuery
-                            ),
-                            onClearSearch = { onUnifiedSearchChanged("") },
-                            testTag = "empty_search_call_history"
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        CallLogPermissionCard(
+                            onGrantPermission = {
+                                callLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
+                            }
                         )
+                    }
+                }
+            } else if (groupedCalls.isEmpty() && !uiState.isLoadingCallHistory) {
+                item(key = "empty_device_call_history") {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        EmptyDeviceCallHistoryCard()
                     }
                 }
             } else {
-                items(
-                    items = filteredCalls,
-                    key = { "device_call_${it.id}" }
-                ) { entry ->
-                    val mlScore = uiState.callHistoryMlScores[entry.id]
-                    val callerCategory = uiState.callHistoryCategories[entry.id]
-                    val carrierTreatment = uiState.callHistoryCarrierTreatments[entry.id]
-                    val fallbackTitle = entry.cachedName ?: entry.number.ifBlank {
-                        stringResource(R.string.call_unknown_number)
+                groupedCalls.forEach { group ->
+                    item(key = "call_section_header_${group.section.name}") {
+                        val headerRes = when (group.section) {
+                            CallDateSection.TODAY -> R.string.call_history_section_today
+                            CallDateSection.YESTERDAY -> R.string.call_history_section_yesterday
+                            CallDateSection.OLDER -> R.string.call_history_section_older
+                        }
+                        Text(
+                            text = stringResource(headerRes),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 22.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)
+                                .testTag("call_history_section_${group.section.name.lowercase()}")
+                        )
                     }
-                    SwipeableCallLogItem(
-                        entry = entry,
-                        searchQuery = unifiedSearchQuery,
-                        mlAnalysis = mlScore,
-                        callerCategory = callerCategory,
-                        carrierTreatment = carrierTreatment,
-                        onOpenDetails = { onOpenContactDetailFromCall(entry) },
-                        onInspectMlScore = {
-                            if (mlScore != null) {
-                                inspectedSpamItem = InspectedSpamNumber(
-                                    displayTitle = fallbackTitle,
-                                    phoneNumber = entry.number,
-                                    analysis = mlScore,
-                                    contactName = entry.cachedName
-                                )
-                            }
-                        },
-                        onCallBack = { initiateCall(entry.number) },
-                        onBlockPrefix = { onQuickBlockNumber(entry.number, entry.cachedName) },
-                        onSwipeBlock = { onSwipeBlockNumber(entry.number, entry.cachedName) },
-                        onSwipeDelete = { requestDeleteCallHistoryEntry(entry) },
-                        modifier = Modifier.animateItem()
-                    )
-                }
-            }
 
-            item(key = "home_bottom_spacer") {
-                Spacer(modifier = Modifier.height(16.dp))
+                    val groupSize = group.calls.size
+                    itemsIndexed(
+                        items = group.calls,
+                        key = { _, entry -> "device_call_${entry.id}" }
+                    ) { index, entry ->
+                        val normalized = PhoneNumberMatcher.normalize(entry.number)
+                            .ifBlank { entry.number.trim() }
+                        val matchedContact = contactsByNormalized[normalized]
+                        val mlScore = uiState.callHistoryMlScores[entry.id]
+                        val carrierTreatment = uiState.callHistoryCarrierTreatments[entry.id]
+                        val fallbackTitle = entry.cachedName
+                            ?: matchedContact?.displayName
+                            ?: entry.number.ifBlank { stringResource(R.string.call_unknown_number) }
+                        val itemShape = segmentedItemShape(index, groupSize)
+
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            SwipeableCallLogItem(
+                                entry = entry,
+                                matchedContact = matchedContact,
+                                nowMillis = nowMillis,
+                                shape = itemShape,
+                                mlAnalysis = mlScore,
+                                carrierTreatment = carrierTreatment,
+                                onOpenDetails = { onOpenContactDetailFromCall(entry) },
+                                onInspectMlScore = {
+                                    if (mlScore != null) {
+                                        inspectedSpamItem = InspectedSpamNumber(
+                                            displayTitle = fallbackTitle,
+                                            phoneNumber = entry.number,
+                                            analysis = mlScore,
+                                            contactName = entry.cachedName ?: matchedContact?.displayName
+                                        )
+                                    }
+                                },
+                                onCallBack = { initiateCall(entry.number) },
+                                onSwipeBlock = {
+                                    onSwipeBlockNumber(
+                                        entry.number,
+                                        entry.cachedName ?: matchedContact?.displayName
+                                    )
+                                },
+                                onSwipeDelete = { requestDeleteCallHistoryEntry(entry) },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -618,7 +521,115 @@ private data class InspectedSpamNumber(
 )
 
 @Composable
-private fun NumberSearchResultCard(
+private fun HomeSearchPillBar(
+    isRefreshing: Boolean,
+    onOpenSearch: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onOpenSearch)
+            .testTag("contacts_search_input")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 18.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                text = stringResource(R.string.home_search_contacts_hint),
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Normal
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onRefresh,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("refresh_call_history_button")
+            ) {
+                if (isRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(19.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(R.string.call_history_refresh_cd),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        },
+        border = if (selected) {
+            null
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        },
+        modifier = modifier.heightIn(min = 36.dp)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+internal fun NumberSearchResultCard(
     searchedNumber: String,
     matchedContact: DeviceContactEntry?,
     blockedRule: BlockedPrefixEntity?,
@@ -635,14 +646,8 @@ private fun NumberSearchResultCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_number_search_result_card"),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isBlocked) {
-                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
-            } else {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
-            }
-        ),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             width = 1.dp,
             color = if (isBlocked) {
@@ -694,7 +699,7 @@ private fun NumberSearchResultCard(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = searchedNumber,
@@ -736,7 +741,7 @@ private fun NumberSearchResultCard(
 
                 if (blockedRule != null) {
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.errorContainer
                     ) {
                         Text(
@@ -758,7 +763,7 @@ private fun NumberSearchResultCard(
             ) {
                 FilledTonalButton(
                     onClick = onCall,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 44.dp)
@@ -776,7 +781,7 @@ private fun NumberSearchResultCard(
 
                 OutlinedButton(
                     onClick = onBlock,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     ),
@@ -799,134 +804,18 @@ private fun NumberSearchResultCard(
     }
 }
 
-@Composable
-private fun DeviceContactRow(
-    contact: DeviceContactEntry,
-    searchQuery: String,
-    onOpenDetails: () -> Unit,
-    onCall: () -> Unit,
-    onBlockPrefix: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val initials = remember(contact.displayName) { extractInitials(contact.displayName) }
-    val highlightColor = MaterialTheme.colorScheme.primary
-    val highlightBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-    val highlightedName = remember(contact.displayName, searchQuery, highlightColor, highlightBg) {
-        val match = SubstringSearchEngine.findTextMatches(contact.displayName, searchQuery)
-        SubstringSearchEngine.buildHighlightedText(
-            text = contact.displayName,
-            ranges = match.ranges,
-            highlightColor = highlightColor,
-            highlightBackground = highlightBg
-        )
-    }
-    val highlightedPhone = remember(contact.phoneNumber, searchQuery, highlightColor, highlightBg) {
-        val match = SubstringSearchEngine.findPhoneNumberMatch(contact.phoneNumber, searchQuery)
-        SubstringSearchEngine.buildHighlightedText(
-            text = contact.phoneNumber,
-            ranges = match.ranges,
-            highlightColor = highlightColor,
-            highlightBackground = highlightBg
-        )
-    }
-
-    OutlinedCard(
-        onClick = onOpenDetails,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("contact_row_${contact.id}"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = initials,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = highlightedName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = highlightedPhone,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            IconButton(
-                onClick = onBlockPrefix,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("contact_block_${contact.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Block,
-                    contentDescription = stringResource(
-                        R.string.dialer_cd_block_number,
-                        contact.phoneNumber
-                    ),
-                    tint = MaterialTheme.colorScheme.error
-                )
-            }
-
-            IconButton(
-                onClick = onCall,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("contact_call_${contact.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Call,
-                    contentDescription = stringResource(
-                        R.string.dialer_cd_call_number,
-                        contact.displayName
-                    ),
-                    tint = ShieldActiveEmerald
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwipeableCallLogItem(
     entry: DeviceCallLogEntry,
-    searchQuery: String,
+    matchedContact: DeviceContactEntry?,
+    nowMillis: Long,
+    shape: RoundedCornerShape,
     mlAnalysis: SpamMlAnalysisResult?,
-    callerCategory: CallerCategoryResult?,
     carrierTreatment: TreatedCallBadgeInfo?,
     onOpenDetails: () -> Unit,
     onInspectMlScore: () -> Unit,
     onCallBack: () -> Unit,
-    onBlockPrefix: () -> Unit,
     onSwipeBlock: () -> Unit,
     onSwipeDelete: () -> Boolean,
     modifier: Modifier = Modifier
@@ -942,7 +831,6 @@ private fun SwipeableCallLogItem(
                     if (canBlock) {
                         currentOnSwipeBlock()
                     }
-                    // Snap card back into place after blocking so user sees updated risk status
                     false
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
@@ -968,7 +856,7 @@ private fun SwipeableCallLogItem(
             val bgColor = when {
                 isBlockSwipe -> ShieldWarningAmber.copy(alpha = 0.22f)
                 isDeleteSwipe -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                else -> MaterialTheme.colorScheme.surfaceContainerHigh
             }
             val contentColor = when {
                 isBlockSwipe -> MaterialTheme.colorScheme.error
@@ -979,7 +867,7 @@ private fun SwipeableCallLogItem(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(shape)
                     .background(bgColor)
                     .padding(horizontal = 20.dp),
                 contentAlignment = if (isBlockSwipe) Alignment.CenterStart else Alignment.CenterEnd
@@ -993,13 +881,11 @@ private fun SwipeableCallLogItem(
                             imageVector = Icons.Outlined.Block,
                             contentDescription = stringResource(R.string.call_history_swipe_action_block),
                             tint = contentColor,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = stringResource(R.string.call_history_swipe_action_block),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = contentColor
                         )
                     }
@@ -1010,16 +896,14 @@ private fun SwipeableCallLogItem(
                     ) {
                         Text(
                             text = stringResource(R.string.call_history_swipe_action_delete),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = contentColor
                         )
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,
                             contentDescription = stringResource(R.string.call_history_swipe_action_delete),
                             tint = contentColor,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -1028,14 +912,14 @@ private fun SwipeableCallLogItem(
     ) {
         DeviceCallLogRow(
             entry = entry,
-            searchQuery = searchQuery,
+            matchedContact = matchedContact,
+            nowMillis = nowMillis,
+            shape = shape,
             mlAnalysis = mlAnalysis,
-            callerCategory = callerCategory,
             carrierTreatment = carrierTreatment,
             onOpenDetails = onOpenDetails,
             onInspectMlScore = onInspectMlScore,
-            onCallBack = onCallBack,
-            onBlockPrefix = onBlockPrefix
+            onCallBack = onCallBack
         )
     }
 }
@@ -1043,171 +927,126 @@ private fun SwipeableCallLogItem(
 @Composable
 private fun DeviceCallLogRow(
     entry: DeviceCallLogEntry,
-    searchQuery: String,
+    matchedContact: DeviceContactEntry?,
+    nowMillis: Long,
+    shape: RoundedCornerShape,
     mlAnalysis: SpamMlAnalysisResult?,
-    callerCategory: CallerCategoryResult?,
     carrierTreatment: TreatedCallBadgeInfo?,
     onOpenDetails: () -> Unit,
     onInspectMlScore: () -> Unit,
-    onCallBack: () -> Unit,
-    onBlockPrefix: () -> Unit,
-    modifier: Modifier = Modifier
+    onCallBack: () -> Unit
 ) {
-    val (typeIcon, typeTint, typeBg, typeLabelRes) = when (entry.type) {
-        DeviceCallType.INCOMING -> CallTypeVisual(
-            Icons.AutoMirrored.Rounded.CallReceived,
-            MaterialTheme.colorScheme.secondary,
-            MaterialTheme.colorScheme.secondaryContainer,
-            R.string.call_type_incoming
-        )
-        DeviceCallType.OUTGOING -> CallTypeVisual(
-            Icons.AutoMirrored.Rounded.CallMade,
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.primaryContainer,
-            R.string.call_type_outgoing
-        )
-        DeviceCallType.MISSED -> CallTypeVisual(
-            Icons.AutoMirrored.Rounded.CallMissed,
-            MaterialTheme.colorScheme.error,
-            MaterialTheme.colorScheme.errorContainer,
-            R.string.call_type_missed
-        )
-        DeviceCallType.REJECTED -> CallTypeVisual(
-            Icons.Rounded.PhoneDisabled,
-            MaterialTheme.colorScheme.error,
-            MaterialTheme.colorScheme.errorContainer,
-            R.string.call_type_rejected
-        )
+    val isMissedOrRejected = entry.type == DeviceCallType.MISSED || entry.type == DeviceCallType.REJECTED
+    val typeIcon = when (entry.type) {
+        DeviceCallType.INCOMING -> Icons.AutoMirrored.Rounded.CallReceived
+        DeviceCallType.OUTGOING -> Icons.AutoMirrored.Rounded.CallMade
+        DeviceCallType.MISSED -> Icons.AutoMirrored.Rounded.CallMissed
+        DeviceCallType.REJECTED -> Icons.Rounded.PhoneDisabled
+    }
+    val typeTint = if (isMissedOrRejected) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    val formattedTime = remember(entry.dateMillis) { formatBlockedTimestamp(entry.dateMillis) }
-    val formattedDuration = remember(entry.durationSeconds) { formatCallDuration(entry.durationSeconds) }
-    val displayTitle = entry.cachedName ?: entry.number.ifBlank {
+    val resolvedName = entry.cachedName ?: matchedContact?.displayName
+    val isSavedContact = resolvedName != null
+    val displayTitle = resolvedName ?: entry.number.ifBlank {
         stringResource(R.string.call_unknown_number)
     }
-    val highlightColor = MaterialTheme.colorScheme.primary
-    val highlightBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-    val highlightedTitle = remember(displayTitle, entry.cachedName, searchQuery, highlightColor, highlightBg) {
-        if (searchQuery.isBlank()) {
-            SubstringSearchEngine.buildHighlightedText(displayTitle, emptyList(), highlightColor, highlightBg)
-        } else {
-            val match = if (entry.cachedName != null) {
-                SubstringSearchEngine.findTextMatches(displayTitle, searchQuery)
-            } else {
-                SubstringSearchEngine.findPhoneNumberMatch(displayTitle, searchQuery)
-            }
-            SubstringSearchEngine.buildHighlightedText(
-                text = displayTitle,
-                ranges = match.ranges,
-                highlightColor = highlightColor,
-                highlightBackground = highlightBg
-            )
-        }
-    }
-    val highlightedSubNumber = remember(entry.number, searchQuery, highlightColor, highlightBg) {
-        if (searchQuery.isBlank() || entry.number.isBlank()) {
-            SubstringSearchEngine.buildHighlightedText(entry.number, emptyList(), highlightColor, highlightBg)
-        } else {
-            val match = SubstringSearchEngine.findPhoneNumberMatch(entry.number, searchQuery)
-            SubstringSearchEngine.buildHighlightedText(
-                text = entry.number,
-                ranges = match.ranges,
-                highlightColor = highlightColor,
-                highlightBackground = highlightBg
-            )
-        }
+    val photoUri = entry.cachedPhotoUri ?: matchedContact?.photoThumbnailUri
+    val numberTypeLabel = matchedContact?.phoneTypeLabel
+        ?: entry.cachedNumberLabel
+        ?: stringResource(
+            if (isSavedContact) R.string.keypad_contact_mobile_label else R.string.call_history_label_unsaved
+        )
+    val relativeTime = remember(entry.dateMillis, nowMillis) {
+        CallTimestampFormatter.formatRecentCallTime(entry.dateMillis, nowMillis)
     }
 
-    OutlinedCard(
-        onClick = onOpenDetails,
-        modifier = modifier
+    val showSpamBadge = mlAnalysis != null &&
+        (mlAnalysis.riskTier == SpamRiskTier.HIGH || mlAnalysis.riskTier == SpamRiskTier.CRITICAL)
+
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
             .fillMaxWidth()
-            .testTag("device_call_row_${entry.id}"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            .clip(shape)
+            .clickable(onClick = onOpenDetails)
+            .testTag("device_call_row_${entry.id}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(typeBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = typeIcon,
-                    contentDescription = stringResource(typeLabelRes),
-                    tint = typeTint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            ContactAvatar(
+                displayName = displayTitle,
+                photoUri = photoUri,
+                isSavedContact = isSavedContact,
+                size = 44.dp
+            )
 
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
-                    text = highlightedTitle,
-                    style = if (entry.cachedName == null) PrefixMonoStyle else MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = displayTitle,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Normal
+                    ),
+                    color = if (isMissedOrRejected) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                if (entry.cachedName != null && entry.number.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = typeIcon,
+                        contentDescription = null,
+                        tint = typeTint,
+                        modifier = Modifier.size(14.dp)
+                    )
                     Text(
-                        text = highlightedSubNumber,
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "$numberTypeLabel • $relativeTime",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                val metaText = buildString {
-                    append(stringResource(typeLabelRes))
-                    append(" • ")
-                    append(formattedTime)
-                    if (formattedDuration != null) {
-                        append(" • ")
-                        append(formattedDuration)
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (entry.simSlot != null) {
-                        SimSlotBadge(
-                            simSlot = entry.simSlot,
-                            carrierName = entry.simCarrierName,
-                            showCarrierName = false,
-                            modifier = Modifier.testTag("call_row_sim_badge_${entry.id}")
-                        )
-                    }
+                if (!entry.simCarrierName.isNullOrBlank()) {
                     Text(
-                        text = metaText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = entry.simCarrierName,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.testTag("call_row_sim_badge_${entry.id}")
                     )
                 }
 
-                if (carrierTreatment != null || mlAnalysis != null || callerCategory != null) {
+                if (carrierTreatment != null || showSpamBadge) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 3.dp)
+                            .padding(top = 2.dp)
                             .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1218,13 +1057,7 @@ private fun DeviceCallLogRow(
                                 modifier = Modifier.testTag("call_row_carrier_treatment_${entry.id}")
                             )
                         }
-                        if (callerCategory != null) {
-                            CallerCategoryBadge(
-                                categoryResult = callerCategory,
-                                modifier = Modifier.testTag("call_row_category_badge_${entry.id}")
-                            )
-                        }
-                        if (mlAnalysis != null) {
+                        if (showSpamBadge && mlAnalysis != null) {
                             SpamProbabilityBadge(
                                 probabilityPercent = mlAnalysis.probabilityPercent,
                                 riskTier = mlAnalysis.riskTier,
@@ -1238,34 +1071,19 @@ private fun DeviceCallLogRow(
 
             if (entry.number.isNotBlank()) {
                 IconButton(
-                    onClick = onBlockPrefix,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("call_row_block_${entry.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Block,
-                        contentDescription = stringResource(
-                            R.string.dialer_cd_block_number,
-                            entry.number
-                        ),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                IconButton(
                     onClick = onCallBack,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("call_row_call_${entry.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Call,
+                        imageVector = Icons.Outlined.Call,
                         contentDescription = stringResource(
                             R.string.dialer_cd_call_number,
                             entry.number
                         ),
-                        tint = ShieldActiveEmerald
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -1289,11 +1107,6 @@ private fun HomeCarrierTreatmentBadge(
     } else {
         MaterialTheme.colorScheme.onErrorContainer
     }
-    val borderColor = if (isSilenced) {
-        ShieldWarningAmber.copy(alpha = 0.48f)
-    } else {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-    }
     val icon = if (isSilenced) Icons.Rounded.NotificationsOff else Icons.Rounded.GppBad
     val text = stringResource(
         if (isSilenced) {
@@ -1305,9 +1118,8 @@ private fun HomeCarrierTreatmentBadge(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor)
+        shape = CircleShape,
+        color = bgColor
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1331,85 +1143,13 @@ private fun HomeCarrierTreatmentBadge(
 }
 
 @Composable
-private fun CallerCategoryBadge(
-    categoryResult: CallerCategoryResult,
-    modifier: Modifier = Modifier
-) {
-    val (icon, labelRes, containerColor, contentColor) = when (categoryResult.category) {
-        CallerCategory.FREQUENT_CALLER -> CallTypeVisual(
-            Icons.Rounded.Repeat,
-            R.string.caller_category_frequent,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer
-        )
-        CallerCategory.POTENTIAL_BUSINESS -> CallTypeVisual(
-            Icons.Rounded.Business,
-            R.string.caller_category_business,
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer
-        )
-        CallerCategory.OCCASIONAL_CALLER -> CallTypeVisual(
-            Icons.Rounded.Schedule,
-            R.string.caller_category_occasional,
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer
-        )
-        CallerCategory.ONE_TIME_CONTACT -> CallTypeVisual(
-            Icons.Rounded.PersonOutline,
-            R.string.caller_category_one_time,
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-
-    val baseLabel = stringResource(labelRes)
-    val badgeText = if (categoryResult.interactionCount > 1) {
-        stringResource(
-            R.string.caller_category_with_count,
-            baseLabel,
-            categoryResult.interactionCount
-        )
-    } else {
-        baseLabel
-    }
-
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
-        color = containerColor
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(13.dp)
-            )
-            Text(
-                text = badgeText,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                color = contentColor,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
 private fun CallLogPermissionCard(onGrantPermission: () -> Unit) {
-    OutlinedCard(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("call_log_permission_card"),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
@@ -1445,7 +1185,7 @@ private fun CallLogPermissionCard(onGrantPermission: () -> Unit) {
             )
             Button(
                 onClick = onGrantPermission,
-                shape = RoundedCornerShape(14.dp),
+                shape = CircleShape,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("grant_call_log_button")
@@ -1458,15 +1198,12 @@ private fun CallLogPermissionCard(onGrantPermission: () -> Unit) {
 
 @Composable
 private fun EmptyDeviceCallHistoryCard() {
-    OutlinedCard(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("empty_device_call_history"),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
@@ -1496,82 +1233,40 @@ private fun EmptyDeviceCallHistoryCard() {
     }
 }
 
-@Composable
-private fun EmptySearchCard(
-    title: String,
-    body: String,
-    onClearSearch: () -> Unit,
-    testTag: String
-) {
-    OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            OutlinedButton(
-                onClick = onClearSearch,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.heightIn(min = 44.dp)
-            ) {
-                Text(text = stringResource(R.string.call_history_clear_search))
-            }
-        }
-    }
-}
-
-private data class CallTypeVisual<A, B, C, D>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D
-)
-
 /**
- * Pure filter matching device call logs by call-type filter and anywhere-substring matching
- * (using [SubstringSearchEngine] with `indexOf` and `Regex.find`) across caller names and
- * formatted or normalized phone numbers.
+ * Pure filter matching device call logs by call-type filter (All, Missed, Contacts, Non-spam,
+ * Incoming, Outgoing) and anywhere-substring search query across names and phone numbers.
  */
 internal fun filterDeviceCallLogs(
     logs: List<DeviceCallLogEntry>,
     filter: CallHistoryFilter,
-    searchQuery: String
+    searchQuery: String,
+    savedContactNormalizedNumbers: Set<String> = emptySet(),
+    carrierTreatments: Map<Long, TreatedCallBadgeInfo> = emptyMap(),
+    mlScores: Map<Long, SpamMlAnalysisResult> = emptyMap()
 ): List<DeviceCallLogEntry> {
     val typeFiltered = when (filter) {
         CallHistoryFilter.ALL -> logs
-        CallHistoryFilter.INCOMING -> logs.filter { it.type == DeviceCallType.INCOMING }
-        CallHistoryFilter.OUTGOING -> logs.filter { it.type == DeviceCallType.OUTGOING }
         CallHistoryFilter.MISSED -> logs.filter {
             it.type == DeviceCallType.MISSED || it.type == DeviceCallType.REJECTED
         }
+        CallHistoryFilter.CONTACTS -> logs.filter { entry ->
+            if (!entry.cachedName.isNullOrBlank()) {
+                true
+            } else {
+                val normalized = PhoneNumberMatcher.normalize(entry.number)
+                    .ifBlank { entry.number.trim() }
+                normalized.isNotEmpty() && normalized in savedContactNormalizedNumbers
+            }
+        }
+        CallHistoryFilter.NON_SPAM -> logs.filter { entry ->
+            val riskTier = mlScores[entry.id]?.riskTier
+            val isHighSpamRisk = riskTier == SpamRiskTier.HIGH || riskTier == SpamRiskTier.CRITICAL
+            val isCarrierSpam = carrierTreatments[entry.id] != null
+            !isCarrierSpam && !isHighSpamRisk && entry.type != DeviceCallType.REJECTED
+        }
+        CallHistoryFilter.INCOMING -> logs.filter { it.type == DeviceCallType.INCOMING }
+        CallHistoryFilter.OUTGOING -> logs.filter { it.type == DeviceCallType.OUTGOING }
     }
 
     val trimmedQuery = searchQuery.trim()
@@ -1594,18 +1289,6 @@ internal fun extractInitials(name: String): String {
         parts.isEmpty() -> "#"
         parts.size == 1 -> parts[0].take(2).uppercase()
         else -> "${parts[0].first()}${parts[1].first()}".uppercase()
-    }
-}
-
-private fun formatCallDuration(durationSeconds: Long): String? {
-    if (durationSeconds <= 0L) return null
-    val hours = durationSeconds / 3600
-    val minutes = (durationSeconds % 3600) / 60
-    val seconds = durationSeconds % 60
-    return when {
-        hours > 0 -> "${hours}h ${minutes}m"
-        minutes > 0 -> "${minutes}m ${seconds}s"
-        else -> "${seconds}s"
     }
 }
 

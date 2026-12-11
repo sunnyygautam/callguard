@@ -16,7 +16,9 @@ data class KeypadSuggestion(
     val isFromRecentCall: Boolean,
     val isSavedContact: Boolean = !isFromRecentCall,
     val nameMatchRanges: List<IntRange> = emptyList(),
-    val numberMatchRanges: List<IntRange> = emptyList()
+    val numberMatchRanges: List<IntRange> = emptyList(),
+    val photoThumbnailUri: String? = null,
+    val phoneTypeLabel: String? = null
 )
 
 /**
@@ -130,18 +132,20 @@ object SuggestedContactsMatcher {
             val key = normalized.ifEmpty { call.number }
             if (!seenNumbers.add(key)) continue
 
-            val matchingContactName = contacts.firstOrNull {
+            val matchingContact = contacts.firstOrNull {
                 it.normalizedNumber.isNotEmpty() && it.normalizedNumber == normalized
-            }?.displayName
+            }
 
             results.add(
                 KeypadSuggestion(
                     id = "recent_${call.id}",
-                    displayName = call.cachedName ?: matchingContactName ?: call.number,
+                    displayName = call.cachedName ?: matchingContact?.displayName ?: call.number,
                     phoneNumber = call.number,
                     normalizedNumber = normalized,
                     isFromRecentCall = true,
-                    isSavedContact = matchingContactName != null
+                    isSavedContact = matchingContact != null,
+                    photoThumbnailUri = call.cachedPhotoUri ?: matchingContact?.photoThumbnailUri,
+                    phoneTypeLabel = matchingContact?.phoneTypeLabel ?: call.cachedNumberLabel
                 )
             )
         }
@@ -158,7 +162,9 @@ object SuggestedContactsMatcher {
                     phoneNumber = contact.phoneNumber,
                     normalizedNumber = contact.normalizedNumber,
                     isFromRecentCall = false,
-                    isSavedContact = true
+                    isSavedContact = true,
+                    photoThumbnailUri = contact.photoThumbnailUri,
+                    phoneTypeLabel = contact.phoneTypeLabel
                 )
             )
         }

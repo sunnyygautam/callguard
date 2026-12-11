@@ -78,11 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.callguard.app.R
-import com.callguard.app.ui.theme.AvatarPastelDarkPairs
-import com.callguard.app.ui.theme.AvatarPastelLightPairs
 import com.callguard.app.ui.theme.DialerCallGreen
 import kotlinx.coroutines.awaitCancellation
-import kotlin.math.abs
 
 private data class KeypadButtonSpec(
     val digit: String,
@@ -300,10 +297,10 @@ private fun MatchingContactsBackdropList(
             ) {
                 Text(
                     text = stringResource(R.string.keypad_all_contacts_header),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Medium
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.SemiBold
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.primary
                 )
 
                 Row(
@@ -437,18 +434,7 @@ private fun MatchingContactRow(
     onSelect: () -> Unit,
     onCall: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
-    val avatarPair = remember(suggestion.displayName, isDark) {
-        val palette = if (isDark) AvatarPastelDarkPairs else AvatarPastelLightPairs
-        val hash = abs(suggestion.displayName.lowercase().hashCode())
-        palette[hash % palette.size]
-    }
-    val avatarLetter = remember(suggestion.displayName) {
-        suggestion.displayName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
-            ?.toString() ?: "#"
-    }
-
-    val matchHighlightColor = MaterialTheme.colorScheme.onSurface
+    val matchHighlightColor = MaterialTheme.colorScheme.primary
     val displayNameAnnotated = remember(
         suggestion.displayName,
         suggestion.nameMatchRanges,
@@ -463,7 +449,7 @@ private fun MatchingContactRow(
         )
     }
 
-    val typeLabel = stringResource(
+    val typeLabel = suggestion.phoneTypeLabel?.takeIf { it.isNotBlank() } ?: stringResource(
         if (suggestion.isSavedContact) {
             R.string.keypad_contact_mobile_label
         } else {
@@ -503,21 +489,12 @@ private fun MatchingContactRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(avatarPair.first),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = avatarLetter,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = avatarPair.second
-                )
-            }
+            ContactAvatar(
+                displayName = suggestion.displayName,
+                photoUri = suggestion.photoThumbnailUri,
+                isSavedContact = suggestion.isSavedContact,
+                size = 42.dp
+            )
 
             Column(
                 modifier = Modifier.weight(1f),

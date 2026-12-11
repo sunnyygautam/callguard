@@ -7,10 +7,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,8 +33,6 @@ import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +53,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.callguard.app.R
 import com.callguard.app.data.repository.CarrierSpamAction
@@ -61,6 +66,7 @@ import com.callguard.app.ui.theme.ShieldWarningAmber
  * When enabled, [com.callguard.app.telecom.PrefixCallScreeningService] automatically rejects every
  * incoming call whose number is not found in the user's Contacts.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DoNotDisturbCard(
     enabled: Boolean,
@@ -106,17 +112,17 @@ internal fun DoNotDisturbCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(iconContainerColor),
                     contentAlignment = Alignment.Center
@@ -125,30 +131,34 @@ internal fun DoNotDisturbCard(
                         imageVector = Icons.Rounded.DoNotDisturbOn,
                         contentDescription = null,
                         tint = iconTint,
-                        modifier = Modifier.size(23.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.dnd_title),
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = CircleShape,
                             color = if (enabled) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant
-                            }
+                            },
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         ) {
                             Text(
                                 text = stringResource(
@@ -160,7 +170,9 @@ internal fun DoNotDisturbCard(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -229,6 +241,7 @@ internal fun DoNotDisturbCard(
  * Interactive Spam Call Blocker control panel allowing users to enable/disable the master
  * spam blocker and configure individual real-time Telecom protection layers.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SpamBlockerControlsCard(
     settings: SpamBlockerSettings,
@@ -278,18 +291,18 @@ internal fun SpamBlockerControlsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Master Spam Blocker Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(iconContainerColor),
                     contentAlignment = Alignment.Center
@@ -298,30 +311,34 @@ internal fun SpamBlockerControlsCard(
                         imageVector = Icons.Rounded.Shield,
                         contentDescription = null,
                         tint = iconTint,
-                        modifier = Modifier.size(23.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.spam_blocker_title),
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = CircleShape,
                             color = if (settings.isSpamBlockerEnabled) {
                                 MaterialTheme.colorScheme.secondaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceVariant
-                            }
+                            },
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         ) {
                             Text(
                                 text = stringResource(
@@ -337,7 +354,9 @@ internal fun SpamBlockerControlsCard(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -387,7 +406,7 @@ internal fun SpamBlockerControlsCard(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 32.dp, bottom = 4.dp),
+                                .padding(bottom = 4.dp),
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                             border = BorderStroke(
@@ -410,58 +429,116 @@ internal fun SpamBlockerControlsCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    FilterChip(
-                                        selected = settings.carrierSpamAction == CarrierSpamAction.BLOCK,
+                                    val isBlockSelected =
+                                        settings.carrierSpamAction == CarrierSpamAction.BLOCK
+                                    val isSilenceSelected =
+                                        settings.carrierSpamAction == CarrierSpamAction.SILENCE
+
+                                    Surface(
                                         onClick = { onSelectCarrierSpamAction(CarrierSpamAction.BLOCK) },
-                                        label = {
-                                            Text(
-                                                text = stringResource(R.string.spam_carrier_action_block),
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isBlockSelected) {
+                                            MaterialTheme.colorScheme.errorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
                                         },
-                                        leadingIcon = {
+                                        border = if (isBlockSelected) {
+                                            null
+                                        } else {
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp)
+                                            .testTag("carrier_spam_action_block")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Block,
                                                 contentDescription = null,
+                                                tint = if (isBlockSelected) {
+                                                    MaterialTheme.colorScheme.onErrorContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
                                                 modifier = Modifier.size(16.dp)
                                             )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.spam_carrier_action_block),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = if (isBlockSelected) {
+                                                    MaterialTheme.colorScheme.onErrorContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        onClick = { onSelectCarrierSpamAction(CarrierSpamAction.SILENCE) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isSilenceSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
                                         },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
-                                            selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer
-                                        ),
+                                        border = if (isSilenceSelected) {
+                                            null
+                                        } else {
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                        },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("carrier_spam_action_block")
-                                    )
-                                    FilterChip(
-                                        selected = settings.carrierSpamAction == CarrierSpamAction.SILENCE,
-                                        onClick = { onSelectCarrierSpamAction(CarrierSpamAction.SILENCE) },
-                                        label = {
-                                            Text(
-                                                text = stringResource(R.string.spam_carrier_action_silence),
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
-                                        },
-                                        leadingIcon = {
+                                            .height(42.dp)
+                                            .testTag("carrier_spam_action_silence")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.NotificationsOff,
                                                 contentDescription = null,
+                                                tint = if (isSilenceSelected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
                                                 modifier = Modifier.size(16.dp)
                                             )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("carrier_spam_action_silence")
-                                    )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.spam_carrier_action_silence),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = if (isSilenceSelected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                                 if (settings.silenceOnlyMode &&
                                     settings.carrierSpamAction == CarrierSpamAction.BLOCK

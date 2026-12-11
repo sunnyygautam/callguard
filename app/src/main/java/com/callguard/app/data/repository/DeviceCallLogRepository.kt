@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CallLog
+import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import com.callguard.app.telecom.PhoneNumberMatcher
 import com.callguard.app.telecom.SimSlotResolver
@@ -32,7 +33,9 @@ data class DeviceCallLogEntry(
     val dateMillis: Long,
     val durationSeconds: Long,
     val simSlot: Int? = null,
-    val simCarrierName: String? = null
+    val simCarrierName: String? = null,
+    val cachedPhotoUri: String? = null,
+    val cachedNumberLabel: String? = null
 )
 
 /**
@@ -159,7 +162,10 @@ class DeviceCallLogRepository(
                 CallLog.Calls.TYPE,
                 CallLog.Calls.DATE,
                 CallLog.Calls.DURATION,
-                CallLog.Calls.PHONE_ACCOUNT_ID
+                CallLog.Calls.PHONE_ACCOUNT_ID,
+                CallLog.Calls.CACHED_PHOTO_URI,
+                CallLog.Calls.CACHED_NUMBER_TYPE,
+                CallLog.Calls.CACHED_NUMBER_LABEL
             )
 
             val simSnapshot = SimSlotResolver.loadSnapshot(context)
@@ -179,6 +185,9 @@ class DeviceCallLogRepository(
                     val dateIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
                     val durationIdx = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
                     val phoneAccountIdIdx = cursor.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
+                    val photoUriIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_PHOTO_URI)
+                    val numTypeIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NUMBER_TYPE)
+                    val numLabelIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NUMBER_LABEL)
 
                     while (cursor.moveToNext() && entries.size < limit) {
                         val rawType = cursor.getInt(typeIdx)
@@ -199,6 +208,26 @@ class DeviceCallLogRepository(
                             accountId = rawAccountId,
                             snapshot = simSnapshot
                         )
+                        val photoUri = if (photoUriIdx >= 0) {
+                            cursor.getString(photoUriIdx)?.takeIf { it.isNotBlank() }
+                        } else {
+                            null
+                        }
+                        val resolvedNumLabel = if (numTypeIdx >= 0) {
+                            val nType = cursor.getInt(numTypeIdx)
+                            val nCustom = if (numLabelIdx >= 0) cursor.getString(numLabelIdx) else null
+                            if (nType != 0) {
+                                ContactsContract.CommonDataKinds.Phone.getTypeLabel(
+                                    context.resources,
+                                    nType,
+                                    nCustom
+                                )?.toString()?.takeIf { it.isNotBlank() }
+                            } else {
+                                null
+                            }
+                        } else {
+                            null
+                        }
 
                         entries.add(
                             DeviceCallLogEntry(
@@ -209,7 +238,9 @@ class DeviceCallLogRepository(
                                 dateMillis = cursor.getLong(dateIdx),
                                 durationSeconds = cursor.getLong(durationIdx).coerceAtLeast(0L),
                                 simSlot = simInfo?.slotNumber,
-                                simCarrierName = simInfo?.carrierName
+                                simCarrierName = simInfo?.carrierName,
+                                cachedPhotoUri = photoUri,
+                                cachedNumberLabel = resolvedNumLabel
                             )
                         )
                     }

@@ -721,8 +721,8 @@ fun CallGuardScreen(
             bottomBar = {
                 if (!useNavigationRail) {
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 3.dp
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 0.dp
                     ) {
                         NavigationBarItem(
                             selected = uiState.selectedTab == CallGuardTab.HOME,
@@ -1269,6 +1269,7 @@ fun CallGuardScreen(
                             onOpenContactDetailFromContact = viewModel::openContactDetailFromContact,
                             onOpenContactDetailFromNumber = viewModel::openContactDetailFromNumber,
                             onCloseContactDetail = viewModel::closeContactDetail,
+                            onToggleFavourite = viewModel::togglePinnedFavourite,
                             onShowMessage = { message ->
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar(message)

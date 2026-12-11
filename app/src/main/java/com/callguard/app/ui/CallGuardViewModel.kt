@@ -95,9 +95,11 @@ enum class ShieldDestination {
  */
 enum class CallHistoryFilter {
     ALL,
+    MISSED,
+    CONTACTS,
+    NON_SPAM,
     INCOMING,
-    OUTGOING,
-    MISSED
+    OUTGOING
 }
 
 /**
@@ -1306,6 +1308,14 @@ class CallGuardViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun togglePinnedFavourite(phoneNumber: String) {
+        val normalized = PhoneNumberMatcher.normalize(phoneNumber).ifBlank { phoneNumber.trim() }
+        if (normalized.isEmpty()) return
+        viewModelScope.launch {
+            spamPrefsRepository.togglePinnedFavourite(normalized)
         }
     }
 

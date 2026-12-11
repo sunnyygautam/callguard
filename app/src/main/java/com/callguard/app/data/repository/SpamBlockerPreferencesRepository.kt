@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -77,7 +78,8 @@ data class SpamBlockerSettings(
     val autoRecordCalls: Boolean = false,
     val batteryOptimizationPromptDismissed: Boolean = false,
     val volumeButtonSilenceEnabled: Boolean = true,
-    val powerButtonRejectEnabled: Boolean = true
+    val powerButtonRejectEnabled: Boolean = true,
+    val pinnedFavouriteNumbers: Set<String> = emptySet()
 )
 
 /**
@@ -105,6 +107,7 @@ class SpamBlockerPreferencesRepository(
         val BATTERY_OPT_PROMPT_DISMISSED = booleanPreferencesKey("battery_opt_prompt_dismissed")
         val VOLUME_BUTTON_SILENCE_ENABLED = booleanPreferencesKey("volume_button_silence_enabled")
         val POWER_BUTTON_REJECT_ENABLED = booleanPreferencesKey("power_button_reject_enabled")
+        val PINNED_FAVOURITE_NUMBERS = stringSetPreferencesKey("pinned_favourite_numbers")
     }
 
     val settings: Flow<SpamBlockerSettings> = context.spamBlockerDataStore.data.map { prefs ->
@@ -125,7 +128,8 @@ class SpamBlockerPreferencesRepository(
             autoRecordCalls = prefs[Keys.AUTO_RECORD_CALLS] ?: false,
             batteryOptimizationPromptDismissed = prefs[Keys.BATTERY_OPT_PROMPT_DISMISSED] ?: false,
             volumeButtonSilenceEnabled = prefs[Keys.VOLUME_BUTTON_SILENCE_ENABLED] ?: true,
-            powerButtonRejectEnabled = prefs[Keys.POWER_BUTTON_REJECT_ENABLED] ?: true
+            powerButtonRejectEnabled = prefs[Keys.POWER_BUTTON_REJECT_ENABLED] ?: true,
+            pinnedFavouriteNumbers = prefs[Keys.PINNED_FAVOURITE_NUMBERS] ?: emptySet()
         )
     }
 
@@ -207,6 +211,18 @@ class SpamBlockerPreferencesRepository(
 
     suspend fun setPowerButtonRejectEnabled(enabled: Boolean) {
         context.spamBlockerDataStore.edit { it[Keys.POWER_BUTTON_REJECT_ENABLED] = enabled }
+    }
+
+    suspend fun togglePinnedFavourite(normalizedNumber: String) {
+        val cleaned = normalizedNumber.trim()
+        if (cleaned.isEmpty()) return
+        context.spamBlockerDataStore.edit { prefs ->
+            val current = prefs[Keys.PINNED_FAVOURITE_NUMBERS].orEmpty().toMutableSet()
+            if (!current.remove(cleaned)) {
+                current.add(cleaned)
+            }
+            prefs[Keys.PINNED_FAVOURITE_NUMBERS] = current
+        }
     }
 
     /**
