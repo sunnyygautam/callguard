@@ -539,6 +539,26 @@
     <string name="about_change_tag_feature">New</string>
     <string name="about_changelog_toggle_cd">Toggle details for version %1$s</string>
 
+    <string name="release_v1_12_title">Typography Polish, Badge Alignment &amp; New Icon</string>
+    <string name="release_v1_12_change_1">Fixed font sizing and status badge alignment in Spam Protection and Blocked List so Active badges, action buttons, and full phone numbers display cleanly without vertical wrapping or clipping.</string>
+    <string name="release_v1_12_change_2">Cleaned up Kotlin compiler smart-cast warning in the recent call log row.</string>
+    <string name="release_v1_12_change_3">Updated adaptive, square, round, and in-app icons to the latest CallCalm caller-avatar artwork.</string>
+
+    <string name="release_v1_11_title">Material 3 Expressive Home, Favourites &amp; Search</string>
+    <string name="release_v1_11_change_1">Redesigned Home and Contact Search with Material 3 Expressive styling, collapsible Favourites strip, full-screen search overlay, and contact photos.</string>
+    <string name="release_v1_11_change_2">Grouped recent call history under Today, Yesterday, and Earlier sections with live relative timestamps such as 3 min. ago.</string>
+
+    <string name="release_v1_10_title">Steady Pill-Key Dialpad &amp; Icon Refresh</string>
+    <string name="release_v1_10_change_1">Redesigned Keypad with a steady pill-key dialpad anchored at the bottom while scrollable matching contacts appear behind it.</string>
+    <string name="release_v1_10_change_2">Updated launcher and in-app badge icons.</string>
+
+    <string name="release_v1_9_title">Incoming Call Swipe-to-Answer Redesign</string>
+    <string name="release_v1_9_change_1">Redesigned the ringing incoming call screen with a centered call button—swipe right to answer and swipe left to decline or end the call.</string>
+
+    <string name="release_v1_8_title">Call History Backup &amp; Editable Keypad</string>
+    <string name="release_v1_8_change_1">Enabled device call history backup and restore inside JSON backup files alongside block rules, history, and settings.</string>
+    <string name="release_v1_8_change_2">Updated Keypad to allow cursor editing at any digit in the dialed number and replaced the Block button with a quick Clear button.</string>
+
     <string name="release_v1_7_title">New App Icon &amp; Version History</string>
     <string name="release_v1_7_change_1">Updated launcher, adaptive, round, and in-app icons to the new cyan-blue handset artwork.</string>
     <string name="release_v1_7_change_2">Added committed Version History in About CallCalm showing total version count alongside fixes and amendments.</string>

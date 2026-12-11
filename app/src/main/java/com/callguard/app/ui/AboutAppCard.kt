@@ -93,6 +93,51 @@ data class AppVersionRelease(
 object AppReleaseCatalog {
     val releases: List<AppVersionRelease> = listOf(
         AppVersionRelease(
+            versionName = "1.12",
+            buildNumber = 13,
+            titleRes = R.string.release_v1_12_title,
+            changes = listOf(
+                ReleaseChangeEntry(ReleaseChangeKind.FIX, R.string.release_v1_12_change_1),
+                ReleaseChangeEntry(ReleaseChangeKind.FIX, R.string.release_v1_12_change_2),
+                ReleaseChangeEntry(ReleaseChangeKind.AMENDMENT, R.string.release_v1_12_change_3)
+            )
+        ),
+        AppVersionRelease(
+            versionName = "1.11",
+            buildNumber = 12,
+            titleRes = R.string.release_v1_11_title,
+            changes = listOf(
+                ReleaseChangeEntry(ReleaseChangeKind.FEATURE, R.string.release_v1_11_change_1),
+                ReleaseChangeEntry(ReleaseChangeKind.FEATURE, R.string.release_v1_11_change_2)
+            )
+        ),
+        AppVersionRelease(
+            versionName = "1.10",
+            buildNumber = 11,
+            titleRes = R.string.release_v1_10_title,
+            changes = listOf(
+                ReleaseChangeEntry(ReleaseChangeKind.AMENDMENT, R.string.release_v1_10_change_1),
+                ReleaseChangeEntry(ReleaseChangeKind.AMENDMENT, R.string.release_v1_10_change_2)
+            )
+        ),
+        AppVersionRelease(
+            versionName = "1.9",
+            buildNumber = 10,
+            titleRes = R.string.release_v1_9_title,
+            changes = listOf(
+                ReleaseChangeEntry(ReleaseChangeKind.AMENDMENT, R.string.release_v1_9_change_1)
+            )
+        ),
+        AppVersionRelease(
+            versionName = "1.8",
+            buildNumber = 9,
+            titleRes = R.string.release_v1_8_title,
+            changes = listOf(
+                ReleaseChangeEntry(ReleaseChangeKind.FEATURE, R.string.release_v1_8_change_1),
+                ReleaseChangeEntry(ReleaseChangeKind.AMENDMENT, R.string.release_v1_8_change_2)
+            )
+        ),
+        AppVersionRelease(
             versionName = "1.7",
             buildNumber = 8,
             titleRes = R.string.release_v1_7_title,
@@ -274,6 +319,8 @@ internal fun AboutAppCard(
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier
                                     .padding(horizontal = 9.dp, vertical = 3.dp)
                                     .testTag("about_version_badge")
@@ -292,6 +339,8 @@ internal fun AboutAppCard(
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier
                                     .padding(horizontal = 9.dp, vertical = 3.dp)
                                     .testTag("about_total_versions_badge")
@@ -579,6 +628,8 @@ private fun ReleaseVersionCard(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
@@ -596,7 +647,9 @@ private fun ReleaseVersionCard(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         if (isLatest) {
                             Surface(
@@ -609,6 +662,8 @@ private fun ReleaseVersionCard(
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = ShieldActiveEmerald,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
                                 )
                             }
@@ -693,6 +748,8 @@ private fun ReleaseChangeRow(
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = fgColor,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
             )
         }
