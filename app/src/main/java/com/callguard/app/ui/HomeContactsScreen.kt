@@ -964,8 +964,9 @@ private fun DeviceCallLogRow(
         CallTimestampFormatter.formatRecentCallTime(entry.dateMillis, nowMillis)
     }
 
-    val showSpamBadge = mlAnalysis != null &&
-        (mlAnalysis.riskTier == SpamRiskTier.HIGH || mlAnalysis.riskTier == SpamRiskTier.CRITICAL)
+    val spamBadgeAnalysis = mlAnalysis?.takeIf {
+        it.riskTier == SpamRiskTier.HIGH || it.riskTier == SpamRiskTier.CRITICAL
+    }
 
     Surface(
         shape = shape,
@@ -1042,7 +1043,7 @@ private fun DeviceCallLogRow(
                     )
                 }
 
-                if (carrierTreatment != null || showSpamBadge) {
+                if (carrierTreatment != null || spamBadgeAnalysis != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1057,10 +1058,10 @@ private fun DeviceCallLogRow(
                                 modifier = Modifier.testTag("call_row_carrier_treatment_${entry.id}")
                             )
                         }
-                        if (showSpamBadge && mlAnalysis != null) {
+                        if (spamBadgeAnalysis != null) {
                             SpamProbabilityBadge(
-                                probabilityPercent = mlAnalysis.probabilityPercent,
-                                riskTier = mlAnalysis.riskTier,
+                                probabilityPercent = spamBadgeAnalysis.probabilityPercent,
+                                riskTier = spamBadgeAnalysis.riskTier,
                                 onClick = onInspectMlScore,
                                 modifier = Modifier.testTag("call_row_spam_badge_${entry.id}")
                             )
