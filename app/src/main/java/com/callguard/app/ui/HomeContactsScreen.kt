@@ -37,7 +37,6 @@ import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.GppBad
@@ -50,7 +49,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,18 +56,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -477,7 +471,7 @@ internal fun HomeContactsScreen(
                         val itemShape = segmentedItemShape(index, groupSize)
 
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            SwipeableCallLogItem(
+                            DeviceCallLogRow(
                                 entry = entry,
                                 matchedContact = matchedContact,
                                 nowMillis = nowMillis,
@@ -496,13 +490,6 @@ internal fun HomeContactsScreen(
                                     }
                                 },
                                 onCallBack = { initiateCall(entry.number) },
-                                onSwipeBlock = {
-                                    onSwipeBlockNumber(
-                                        entry.number,
-                                        entry.cachedName ?: matchedContact?.displayName
-                                    )
-                                },
-                                onSwipeDelete = { requestDeleteCallHistoryEntry(entry) },
                                 modifier = Modifier.animateItem()
                             )
                         }
@@ -804,126 +791,6 @@ internal fun NumberSearchResultCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SwipeableCallLogItem(
-    entry: DeviceCallLogEntry,
-    matchedContact: DeviceContactEntry?,
-    nowMillis: Long,
-    shape: RoundedCornerShape,
-    mlAnalysis: SpamMlAnalysisResult?,
-    carrierTreatment: TreatedCallBadgeInfo?,
-    onOpenDetails: () -> Unit,
-    onInspectMlScore: () -> Unit,
-    onCallBack: () -> Unit,
-    onSwipeBlock: () -> Unit,
-    onSwipeDelete: () -> Boolean,
-    modifier: Modifier = Modifier
-) {
-    val currentOnSwipeBlock by rememberUpdatedState(onSwipeBlock)
-    val currentOnSwipeDelete by rememberUpdatedState(onSwipeDelete)
-    val canBlock = entry.number.isNotBlank()
-
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { targetValue ->
-            when (targetValue) {
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    if (canBlock) {
-                        currentOnSwipeBlock()
-                    }
-                    false
-                }
-                SwipeToDismissBoxValue.EndToStart -> {
-                    currentOnSwipeDelete()
-                }
-                SwipeToDismissBoxValue.Settled -> false
-            }
-        }
-    )
-
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = canBlock,
-        enableDismissFromEndToStart = true,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("swipeable_call_row_${entry.id}"),
-        backgroundContent = {
-            val direction = dismissState.dismissDirection
-            val isBlockSwipe = direction == SwipeToDismissBoxValue.StartToEnd
-            val isDeleteSwipe = direction == SwipeToDismissBoxValue.EndToStart
-
-            val bgColor = when {
-                isBlockSwipe -> ShieldWarningAmber.copy(alpha = 0.22f)
-                isDeleteSwipe -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.surfaceContainerHigh
-            }
-            val contentColor = when {
-                isBlockSwipe -> MaterialTheme.colorScheme.error
-                isDeleteSwipe -> MaterialTheme.colorScheme.onError
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(shape)
-                    .background(bgColor)
-                    .padding(horizontal = 20.dp),
-                contentAlignment = if (isBlockSwipe) Alignment.CenterStart else Alignment.CenterEnd
-            ) {
-                if (isBlockSwipe) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Block,
-                            contentDescription = stringResource(R.string.call_history_swipe_action_block),
-                            tint = contentColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.call_history_swipe_action_block),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = contentColor
-                        )
-                    }
-                } else if (isDeleteSwipe) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.call_history_swipe_action_delete),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = contentColor
-                        )
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = stringResource(R.string.call_history_swipe_action_delete),
-                            tint = contentColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-        }
-    ) {
-        DeviceCallLogRow(
-            entry = entry,
-            matchedContact = matchedContact,
-            nowMillis = nowMillis,
-            shape = shape,
-            mlAnalysis = mlAnalysis,
-            carrierTreatment = carrierTreatment,
-            onOpenDetails = onOpenDetails,
-            onInspectMlScore = onInspectMlScore,
-            onCallBack = onCallBack
-        )
-    }
-}
-
 @Composable
 private fun DeviceCallLogRow(
     entry: DeviceCallLogEntry,
@@ -934,7 +801,8 @@ private fun DeviceCallLogRow(
     carrierTreatment: TreatedCallBadgeInfo?,
     onOpenDetails: () -> Unit,
     onInspectMlScore: () -> Unit,
-    onCallBack: () -> Unit
+    onCallBack: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isMissedOrRejected = entry.type == DeviceCallType.MISSED || entry.type == DeviceCallType.REJECTED
     val typeIcon = when (entry.type) {
@@ -971,7 +839,7 @@ private fun DeviceCallLogRow(
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .clickable(onClick = onOpenDetails)
