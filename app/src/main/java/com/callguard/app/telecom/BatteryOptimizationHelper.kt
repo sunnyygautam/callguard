@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 
@@ -34,12 +33,8 @@ object BatteryOptimizationHelper {
         val powerManager = context.getSystemService(PowerManager::class.java)
         val isIgnoring = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
 
-        val isRestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val activityManager = context.getSystemService(ActivityManager::class.java)
-            activityManager?.isBackgroundRestricted == true
-        } else {
-            false
-        }
+        val activityManager = context.getSystemService(ActivityManager::class.java)
+        val isRestricted = activityManager?.isBackgroundRestricted == true
 
         return BatteryOptimizationStatus(
             isIgnoringBatteryOptimizations = isIgnoring,

@@ -8,9 +8,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.callguard.app.MainActivity
 import com.callguard.app.R
@@ -53,18 +56,45 @@ object CallNotificationManager {
     const val DESTINATION_CARRIER_SPAM_ACTIVITY = "carrier_spam_activity"
 
     fun hasNotificationPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * Checks whether the app is allowed to show full-screen incoming call notifications over the
+     * lock screen. Android 14+ (API 34) gates this behind [NotificationManager.canUseFullScreenIntent].
+     */
+    fun canUseFullScreenIntent(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            context.getSystemService(NotificationManager::class.java)
+                ?.canUseFullScreenIntent() ?: true
         } else {
             true
         }
     }
 
+    /**
+     * Builds the system settings intent to grant Full-Screen Intent permission on Android 14+,
+     * falling back to app details settings when unavailable.
+     */
+    fun createManageFullScreenIntent(context: Context): Intent {
+        val packageUri = Uri.fromParts("package", context.packageName, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val fsiIntent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                data = packageUri
+            }
+            if (fsiIntent.resolveActivity(context.packageManager) != null) {
+                return fsiIntent
+            }
+        }
+        return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = packageUri
+        }
+    }
+
     fun ensureChannels(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
         val callsChannel = NotificationChannel(
@@ -124,7 +154,8 @@ object CallNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val callerTitle = callState.callerDisplayName ?: callState.phoneNumber
+        val callerTitle = (callState.callerDisplayName ?: callState.phoneNumber)
+            .ifBlank { context.getString(R.string.call_unknown_number) }
         val baseStatusText = when (callState.state) {
             CallLifecycleState.RINGING -> context.getString(R.string.incall_state_ringing)
             CallLifecycleState.DIALING -> context.getString(R.string.incall_state_dialing)
@@ -143,6 +174,11 @@ object CallNotificationManager {
             statusWithSim
         }
 
+        val callerPerson = Person.Builder()
+            .setName(callerTitle)
+            .setImportant(true)
+            .build()
+
         val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(callerTitle)
@@ -151,6 +187,7 @@ object CallNotificationManager {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setAutoCancel(false)
+            .setOnlyAlertOnce(callState.state != CallLifecycleState.RINGING)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(fullScreenPendingIntent)
             .setSilent(true)
@@ -178,17 +215,17 @@ object CallNotificationManager {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            builder.addAction(
-                android.R.drawable.sym_action_call,
-                context.getString(R.string.incall_action_answer),
+            val incomingStyle = NotificationCompat.CallStyle.forIncomingCall(
+                callerPerson,
+                declinePendingIntent,
                 answerPendingIntent
             )
-            builder.addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                context.getString(R.string.incall_action_decline),
-                declinePendingIntent
-            )
+            builder.setStyle(incomingStyle)
         } else {
+            if (callState.state == CallLifecycleState.ACTIVE && callState.connectTimeMillis > 0L) {
+                builder.setWhen(callState.connectTimeMillis)
+                builder.setUsesChronometer(true)
+            }
             val endIntent = Intent(context, CallActionReceiver::class.java).apply {
                 action = CallActionReceiver.ACTION_DECLINE_OR_END_CALL
             }
@@ -198,11 +235,11 @@ object CallNotificationManager {
                 endIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                context.getString(R.string.incall_action_end),
+            val ongoingStyle = NotificationCompat.CallStyle.forOngoingCall(
+                callerPerson,
                 endPendingIntent
             )
+            builder.setStyle(ongoingStyle)
         }
 
         try {

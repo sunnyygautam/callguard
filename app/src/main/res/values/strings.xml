@@ -158,6 +158,9 @@
     <string name="incall_action_end">End Call</string>
     <string name="incall_action_mute">Mute</string>
     <string name="incall_action_speaker">Speaker</string>
+    <string name="incall_action_bluetooth">Bluetooth</string>
+    <string name="incall_action_headset">Headset</string>
+    <string name="incall_action_audio">Audio</string>
     <string name="incall_action_hold">Hold</string>
     <string name="incall_action_keypad">Keypad</string>
     <string name="incall_protected_badge">CallCalm In-Call Shield</string>
@@ -752,4 +755,32 @@
 
     <string name="home_badge_carrier_spam_silenced">Carrier Spam • Silenced</string>
     <string name="home_badge_carrier_spam_blocked">Carrier Spam • Blocked</string>
+
+    <!-- Device & Compatibility Health Check (Android 13–16) -->
+    <string name="health_card_title">Device &amp; OS Health Check</string>
+    <string name="health_device_summary">%1$s • Android %2$s (API %3$d)</string>
+    <string name="health_badge_supported">Android 13–16</string>
+    <string name="health_badge_newer_os">API 33+ Ready</string>
+    <string name="health_progress_all_ready">All required call checks are ready</string>
+    <string name="health_progress_needed">Complete remaining checks for reliable calling</string>
+    <string name="health_progress_count">%1$d / %2$d ready</string>
+    <string name="health_nxtq_tip">AI+ / nxtQ tip: Keep Full-Screen Alerts enabled and Battery set to Unrestricted so incoming lockscreen calls and spam screening never pause.</string>
+    <string name="health_item_dialer_title">Default Phone App</string>
+    <string name="health_item_dialer_desc">Handles incoming, outgoing, and Bluetooth call screens</string>
+    <string name="health_item_screening_title">Caller ID &amp; Spam Role</string>
+    <string name="health_item_screening_desc">Screens spam calls silently before your phone rings</string>
+    <string name="health_item_phone_perms_title">Phone &amp; Call Log Access</string>
+    <string name="health_item_phone_perms_desc">Reads call history, SIM slot, and answers/rejects calls</string>
+    <string name="health_item_notifications_title">Notifications</string>
+    <string name="health_item_notifications_desc">Shows incoming CallStyle banners, missed calls, and spam alerts</string>
+    <string name="health_item_fsi_title">Full-Screen Incoming Calls</string>
+    <string name="health_item_fsi_desc">Shows incoming call screen over the lockscreen (Android 14+)</string>
+    <string name="health_item_battery_title">Unrestricted Battery</string>
+    <string name="health_item_battery_desc">Prevents Doze mode from pausing screening or recordings</string>
+    <string name="health_item_overlay_title">Display Over Other Apps</string>
+    <string name="health_item_overlay_desc">Optional floating caller ID support</string>
+    <string name="health_status_ready">Ready</string>
+    <string name="health_action_fix">Fix</string>
+    <string name="health_action_optional">Optional</string>
+    <string name="snackbar_fsi_unavailable">Full-screen alert settings are unavailable on this device</string>
 </resources>

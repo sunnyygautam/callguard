@@ -3,7 +3,6 @@ package com.callguard.app.ui
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -95,6 +94,7 @@ import com.callguard.app.telecom.CallAudioRecorder
 import com.callguard.app.telecom.CallNotificationManager
 import com.callguard.app.telecom.CallScreeningRoleHelper
 import com.callguard.app.telecom.CallScreeningStatus
+import com.callguard.app.telecom.DeviceCompatibilityHelper
 import com.callguard.app.ui.theme.LocalCallGuardHeroColors
 import com.callguard.app.ui.theme.ShieldActiveEmerald
 import com.callguard.app.ui.theme.ShieldWarningAmber
@@ -126,6 +126,9 @@ fun CallGuardScreen(
         viewModel.updateBatteryOptimizationStatus(BatteryOptimizationHelper.getStatus(context))
         viewModel.updateNotificationPermissionStatus(
             CallNotificationManager.hasNotificationPermission(context)
+        )
+        viewModel.updateCanUseFullScreenIntent(
+            CallNotificationManager.canUseFullScreenIntent(context)
         )
         viewModel.updateRecordAudioPermissionStatus(
             CallAudioRecorder.hasRecordAudioPermission(context)
@@ -1103,14 +1106,9 @@ fun CallGuardScreen(
                                             onToggleVolumeSilence = viewModel::setVolumeButtonSilenceEnabled,
                                             onTogglePowerReject = viewModel::setPowerButtonRejectEnabled,
                                             onRequestNotificationPermission = {
-                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                    notificationPermissionLauncher.launch(
-                                                        Manifest.permission.POST_NOTIFICATIONS
-                                                    )
-                                                } else {
-                                                    viewModel.updateNotificationPermissionStatus(true)
-                                                    viewModel.setNotificationsEnabled(true)
-                                                }
+                                                notificationPermissionLauncher.launch(
+                                                    Manifest.permission.POST_NOTIFICATIONS
+                                                )
                                             }
                                         )
                                     }
@@ -1163,6 +1161,88 @@ fun CallGuardScreen(
                                                 phonePermissionsLauncher.launch(
                                                     CallScreeningRoleHelper.REQUIRED_PHONE_PERMISSIONS
                                                 )
+                                            }
+                                        )
+                                    }
+
+                                    item(key = "device_health_check_card") {
+                                        val deviceInfo = remember {
+                                            DeviceCompatibilityHelper.currentDeviceInfo()
+                                        }
+                                        val healthSnapshot = remember(
+                                            uiState.screeningStatus,
+                                            uiState.hasNotificationPermission,
+                                            uiState.canUseFullScreenIntent,
+                                            uiState.batteryOptimizationStatus
+                                        ) {
+                                            DeviceCompatibilityHelper.buildHealthSnapshot(
+                                                screeningStatus = uiState.screeningStatus,
+                                                hasNotificationPermission = uiState.hasNotificationPermission,
+                                                canUseFullScreenIntent = uiState.canUseFullScreenIntent,
+                                                batteryOptimizationStatus = uiState.batteryOptimizationStatus
+                                            )
+                                        }
+                                        DeviceHealthCheckCard(
+                                            deviceInfo = deviceInfo,
+                                            health = healthSnapshot,
+                                            onRequestDefaultDialer = {
+                                                val dialerIntent =
+                                                    CallScreeningRoleHelper.createRequestDefaultDialerIntent(context)
+                                                if (dialerIntent != null) {
+                                                    defaultDialerRoleLauncher.launch(dialerIntent)
+                                                } else {
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            context.getString(R.string.snackbar_dialer_role_unavailable)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onRequestCallScreening = {
+                                                val roleIntent =
+                                                    CallScreeningRoleHelper.createRequestCallScreeningRoleIntent(context)
+                                                if (roleIntent != null) {
+                                                    callScreeningRoleLauncher.launch(roleIntent)
+                                                } else {
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            context.getString(R.string.snackbar_role_unavailable)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onRequestPhonePermissions = {
+                                                phonePermissionsLauncher.launch(
+                                                    CallScreeningRoleHelper.REQUIRED_PHONE_PERMISSIONS
+                                                )
+                                            },
+                                            onRequestNotifications = {
+                                                notificationPermissionLauncher.launch(
+                                                    Manifest.permission.POST_NOTIFICATIONS
+                                                )
+                                            },
+                                            onRequestFullScreenIntent = {
+                                                try {
+                                                    context.startActivity(
+                                                        CallNotificationManager.createManageFullScreenIntent(context)
+                                                    )
+                                                } catch (_: ActivityNotFoundException) {
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            context.getString(R.string.snackbar_fsi_unavailable)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onRequestBatteryUnrestricted = {
+                                                showBatteryRationaleDialog = true
+                                            },
+                                            onRequestOverlayPermission = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        CallScreeningRoleHelper.createManageOverlayPermissionIntent(context)
+                                                    )
+                                                }
                                             }
                                         )
                                     }

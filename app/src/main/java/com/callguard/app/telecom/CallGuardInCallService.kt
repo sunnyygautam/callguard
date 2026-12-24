@@ -6,14 +6,18 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Build
+import android.os.OutcomeReceiver
 import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.Connection
 import android.telecom.DisconnectCause
 import android.telecom.InCallService
 import android.telecom.TelecomManager
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.data.local.CallGuardDatabase
@@ -54,6 +58,7 @@ class CallGuardInCallService : InCallService() {
     private var isVolumeReceiverRegistered = false
     private var ringerStartedElapsedMs = 0L
     private var ringerModeAtRingStart = AudioManager.RINGER_MODE_NORMAL
+    private var cachedEndpoints: List<CallEndpoint> = emptyList()
 
     /**
      * Listens for [Intent.ACTION_SCREEN_OFF] strictly while an incoming call is ringing.
@@ -239,7 +244,53 @@ class CallGuardInCallService : InCallService() {
     override fun onCallAudioStateChanged(audioState: CallAudioState) {
         @Suppress("DEPRECATION")
         super.onCallAudioStateChanged(audioState)
-        CallSessionManager.onAudioStateChanged(audioState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Audio endpoint routing is handled by onCallEndpointChanged on API 34+;
+            // still keep mute state synchronized here.
+            CallSessionManager.onMuteStateChanged(audioState.isMuted)
+        } else {
+            CallSessionManager.onAudioStateChanged(audioState)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    override fun onCallEndpointChanged(callEndpoint: CallEndpoint) {
+        super.onCallEndpointChanged(callEndpoint)
+        CallSessionManager.onCallEndpointChanged(callEndpoint)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    override fun onAvailableCallEndpointsChanged(availableEndpoints: MutableList<CallEndpoint>) {
+        super.onAvailableCallEndpointsChanged(availableEndpoints)
+        cachedEndpoints = availableEndpoints.toList()
+        CallSessionManager.onAvailableCallEndpointsChanged(cachedEndpoints)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun toggleOrCycleCallEndpoint(currentType: CallAudioEndpointType) {
+        val available = cachedEndpoints
+        if (available.isEmpty()) {
+            Log.w(TAG, "No CallEndpoints available yet for audio route switch")
+            return
+        }
+        val orderedTypes = available.map { CallSessionManager.mapCallEndpointType(it.endpointType) }
+        val targetType = CallSessionManager.chooseNextAudioEndpointType(currentType, orderedTypes)
+        val targetEndpoint = available.firstOrNull {
+            CallSessionManager.mapCallEndpointType(it.endpointType) == targetType
+        } ?: available.first()
+        requestCallEndpointChange(
+            targetEndpoint,
+            ContextCompat.getMainExecutor(this),
+            object : OutcomeReceiver<Void, CallEndpointException> {
+                override fun onResult(result: Void?) {
+                    Log.i(TAG, "Switched call endpoint to ${targetEndpoint.endpointName}")
+                }
+
+                override fun onError(error: CallEndpointException) {
+                    Log.w(TAG, "CallEndpoint switch failed: ${error.message}")
+                }
+            }
+        )
     }
 
     override fun onUnbind(intent: Intent): Boolean {
@@ -254,6 +305,7 @@ class CallGuardInCallService : InCallService() {
         carrierSpamHandledCalls.clear()
         ringer.stop()
         stopAndPersistActiveRecording()
+        cachedEndpoints = emptyList()
         CallNotificationManager.cancelCallNotification(applicationContext)
         CallSessionManager.detachService(this)
         serviceScope.coroutineContext.cancelChildren()
@@ -587,7 +639,7 @@ class CallGuardInCallService : InCallService() {
             details.handlePresentation == TelecomManager.PRESENTATION_UNKNOWN ||
             details.handlePresentation == TelecomManager.PRESENTATION_PAYPHONE ||
             rawNumber.isNullOrBlank()
-        val isStirShakenFailed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        val isStirShakenFailed =
             details?.callerNumberVerificationStatus == Connection.VERIFICATION_STATUS_FAILED
 
         val matchedContactName = if (!isHiddenOrPrivate && !rawNumber.isNullOrBlank()) {
@@ -676,12 +728,7 @@ class CallGuardInCallService : InCallService() {
 
         Log.i(TAG, "Blocking carrier-reported spam call (${report.reportedLabel})")
         ringer.stop()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            call.reject(Call.REJECT_REASON_DECLINED)
-        } else {
-            @Suppress("DEPRECATION")
-            call.reject(false, null)
-        }
+        call.reject(Call.REJECT_REASON_DECLINED)
 
         persistenceScope.launch {
             runCatching {
@@ -709,14 +756,7 @@ class CallGuardInCallService : InCallService() {
         return true
     }
 
-    @Suppress("DEPRECATION")
-    private fun extractCallState(call: Call): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            call.details.state
-        } else {
-            call.state
-        }
-    }
+    private fun extractCallState(call: Call): Int = call.details.state
 
     private fun launchInCallUi() {
         val intent = Intent(applicationContext, InCallActivity::class.java).apply {
@@ -726,7 +766,11 @@ class CallGuardInCallService : InCallService() {
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
             )
         }
-        startActivity(intent)
+        runCatching {
+            startActivity(intent)
+        }.onFailure { err ->
+            Log.w(TAG, "Direct InCallActivity launch blocked; relying on CallStyle full-screen intent", err)
+        }
     }
 
     companion object {

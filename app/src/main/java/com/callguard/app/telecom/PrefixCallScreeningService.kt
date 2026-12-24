@@ -1,6 +1,5 @@
 package com.callguard.app.telecom
 
-import android.os.Build
 import android.telecom.Call
 import android.telecom.CallScreeningService
 import android.telecom.Connection
@@ -63,15 +62,13 @@ class PrefixCallScreeningService : CallScreeningService() {
     }
 
     override fun onScreenCall(callDetails: Call.Details) {
-        // 1. On Android 10+ (API 29+), screen incoming calls only (ignore outgoing calls).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            callDetails.callDirection != Call.Details.DIRECTION_INCOMING
-        ) {
+        // 1. Screen incoming calls only (ignore outgoing calls).
+        if (callDetails.callDirection != Call.Details.DIRECTION_INCOMING) {
             respondAllowCall(callDetails)
             return
         }
 
-        // 2. Extract caller handle, presentation flags, and Android 11+ STIR/SHAKEN status.
+        // 2. Extract caller handle, presentation flags, and STIR/SHAKEN status.
         val rawIncomingNumber = callDetails.handle?.schemeSpecificPart
         val presentation = callDetails.handlePresentation
         val isHiddenOrPrivate = presentation == TelecomManager.PRESENTATION_RESTRICTED ||
@@ -79,7 +76,7 @@ class PrefixCallScreeningService : CallScreeningService() {
             presentation == TelecomManager.PRESENTATION_PAYPHONE ||
             rawIncomingNumber.isNullOrBlank()
 
-        val isStirShakenFailed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        val isStirShakenFailed =
             callDetails.callerNumberVerificationStatus == Connection.VERIFICATION_STATUS_FAILED
 
         // 3. Evaluate spam blocker settings & active Room prefixes asynchronously on Dispatchers.IO.
@@ -227,10 +224,7 @@ class PrefixCallScreeningService : CallScreeningService() {
             .setRejectCall(!silenceOnly)
             .setSkipCallLog(false)
             .setSkipNotification(true)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            responseBuilder.setSilenceCall(true)
-        }
+            .setSilenceCall(true)
 
         respondToCall(callDetails, responseBuilder.build())
     }
@@ -244,10 +238,7 @@ class PrefixCallScreeningService : CallScreeningService() {
             .setRejectCall(false)
             .setSkipCallLog(false)
             .setSkipNotification(false)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            responseBuilder.setSilenceCall(false)
-        }
+            .setSilenceCall(false)
 
         respondToCall(callDetails, responseBuilder.build())
     }

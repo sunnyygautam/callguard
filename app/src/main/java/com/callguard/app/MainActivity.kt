@@ -60,7 +60,8 @@ class MainActivity : ComponentActivity() {
             ),
             initialStatus = CallScreeningRoleHelper.getStatus(applicationContext),
             initialHasRecordAudioPermission = CallAudioRecorder.hasRecordAudioPermission(applicationContext),
-            initialBatteryOptimizationStatus = BatteryOptimizationHelper.getStatus(applicationContext)
+            initialBatteryOptimizationStatus = BatteryOptimizationHelper.getStatus(applicationContext),
+            initialCanUseFullScreenIntent = CallNotificationManager.canUseFullScreenIntent(applicationContext)
         )
     }
 

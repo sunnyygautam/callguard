@@ -5,7 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
-import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -69,9 +69,7 @@ class IncomingCallRinger(
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ringtone.isLooping = true
-            }
+            ringtone.isLooping = true
             activeRingtone = ringtone
             ringtone.play()
         } catch (e: Exception) {
@@ -93,32 +91,19 @@ class IncomingCallRinger(
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun startVibration() {
         try {
             val vibrator = getVibrator() ?: return
             if (!vibrator.hasVibrator()) return
 
             val pattern = longArrayOf(0L, 600L, 800L)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val effect = VibrationEffect.createWaveform(pattern, 0)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    vibrator.vibrate(
-                        effect,
-                        android.os.VibrationAttributes.Builder()
-                            .setUsage(android.os.VibrationAttributes.USAGE_RINGTONE)
-                            .build()
-                    )
-                } else {
-                    val audioAttributes = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                    vibrator.vibrate(effect, audioAttributes)
-                }
-            } else {
-                vibrator.vibrate(pattern, 0)
-            }
+            val effect = VibrationEffect.createWaveform(pattern, 0)
+            vibrator.vibrate(
+                effect,
+                VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_RINGTONE)
+                    .build()
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Unable to start incoming call vibration", e)
         }
@@ -132,13 +117,8 @@ class IncomingCallRinger(
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun getVibrator(): Vibrator? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-        } else {
-            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        }
+        return context.getSystemService(VibratorManager::class.java)?.defaultVibrator
     }
 
     companion object {

@@ -14,7 +14,7 @@ android {
 
   defaultConfig {
     applicationId = "com.callguard.app"
-    minSdk = 24
+    minSdk = 33
     targetSdk = 36
     versionCode = 13
     versionName = "1.12"

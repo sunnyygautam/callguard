@@ -6,7 +6,6 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
@@ -82,8 +81,7 @@ class OnDeviceCallSummarizer(
             // Stage 2: Attempt Android 13+ on-device SpeechRecognizer transcription from decoded PCM
             val recognizedTranscript = if (
                 decoded != null &&
-                decoded.pcm16kMonoBytes.isNotEmpty() &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                decoded.pcm16kMonoBytes.isNotEmpty()
             ) {
                 runCatching {
                     transcribePcmOnDeviceApi33(decoded.pcm16kMonoBytes)
@@ -330,7 +328,6 @@ class OnDeviceCallSummarizer(
      * using `RecognizerIntent.EXTRA_AUDIO_SOURCE`.
      */
     private suspend fun transcribePcmOnDeviceApi33(pcmBytes: ByteArray): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return ""
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) return ""
 
         val pipe = ParcelFileDescriptor.createPipe()

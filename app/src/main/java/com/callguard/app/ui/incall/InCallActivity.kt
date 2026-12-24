@@ -1,7 +1,6 @@
 package com.callguard.app.ui.incall
 
 import android.Manifest
-import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -40,14 +39,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Dialpad
+import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SimCard
@@ -84,6 +86,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.callguard.app.R
 import com.callguard.app.telecom.ActiveCallUiState
+import com.callguard.app.telecom.CallAudioEndpointType
 import com.callguard.app.telecom.CallAudioRecorder
 import com.callguard.app.telecom.CallLifecycleState
 import com.callguard.app.telecom.CallSessionManager
@@ -192,17 +195,9 @@ class InCallActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    @Suppress("DEPRECATION")
     private fun configureLockScreenPresentation() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        } else {
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
-        }
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 }
@@ -772,10 +767,37 @@ private fun InCallScreen(
                             onClick = { showKeypad = !showKeypad },
                             testTag = "incall_keypad_button"
                         )
+                        val (audioIcon, audioLabel, isAudioHighlighted) = when (callState.audioEndpointType) {
+                            CallAudioEndpointType.SPEAKER -> Triple(
+                                Icons.AutoMirrored.Rounded.VolumeUp,
+                                stringResource(R.string.incall_action_speaker),
+                                true
+                            )
+                            CallAudioEndpointType.BLUETOOTH -> Triple(
+                                Icons.Rounded.BluetoothAudio,
+                                stringResource(R.string.incall_action_bluetooth),
+                                true
+                            )
+                            CallAudioEndpointType.WIRED_HEADSET -> Triple(
+                                Icons.Rounded.HeadsetMic,
+                                stringResource(R.string.incall_action_headset),
+                                true
+                            )
+                            CallAudioEndpointType.STREAMING -> Triple(
+                                Icons.Rounded.PhoneInTalk,
+                                stringResource(R.string.incall_action_audio),
+                                true
+                            )
+                            CallAudioEndpointType.EARPIECE -> Triple(
+                                Icons.AutoMirrored.Rounded.VolumeUp,
+                                stringResource(R.string.incall_action_speaker),
+                                false
+                            )
+                        }
                         InCallToggleControl(
-                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                            label = stringResource(R.string.incall_action_speaker),
-                            isActive = callState.isSpeakerOn,
+                            icon = audioIcon,
+                            label = audioLabel,
+                            isActive = isAudioHighlighted,
                             onClick = onToggleSpeaker,
                             testTag = "incall_speaker_button"
                         )

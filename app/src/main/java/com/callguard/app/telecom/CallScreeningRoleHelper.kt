@@ -6,9 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
-import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 
 /**
@@ -37,14 +35,12 @@ data class CallScreeningStatus(
  */
 object CallScreeningRoleHelper {
 
-    val REQUIRED_PHONE_PERMISSIONS: Array<String> = buildList {
-        add(Manifest.permission.READ_PHONE_STATE)
-        add(Manifest.permission.READ_CALL_LOG)
-        add(Manifest.permission.CALL_PHONE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            add(Manifest.permission.ANSWER_PHONE_CALLS)
-        }
-    }.toTypedArray()
+    val REQUIRED_PHONE_PERMISSIONS: Array<String> = arrayOf(
+        Manifest.permission.READ_PHONE_STATE,
+        Manifest.permission.READ_CALL_LOG,
+        Manifest.permission.CALL_PHONE,
+        Manifest.permission.ANSWER_PHONE_CALLS
+    )
 
     /**
      * Inspects current Default Dialer role, Call Screening role, overlay permission,
@@ -56,20 +52,6 @@ object CallScreeningRoleHelper {
                 PackageManager.PERMISSION_GRANTED
         }
         val canOverlay = Settings.canDrawOverlays(context)
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            val telecomManager = context.getSystemService(TelecomManager::class.java)
-            val isDefaultDialer = telecomManager?.defaultDialerPackage == context.packageName
-            return CallScreeningStatus(
-                isRoleSupported = false,
-                isRoleAvailable = false,
-                isRoleHeld = false,
-                isDialerRoleAvailable = true,
-                isDefaultDialer = isDefaultDialer,
-                hasPhonePermissions = hasPermissions,
-                canDrawOverlays = canOverlay
-            )
-        }
 
         val roleManager = context.getSystemService(RoleManager::class.java)
         val isScreeningAvailable =
@@ -92,24 +74,13 @@ object CallScreeningRoleHelper {
     }
 
     /**
-     * Builds the system prompt [Intent] requesting [RoleManager.ROLE_DIALER] on Android 10+
-     * (or [TelecomManager.ACTION_CHANGE_DEFAULT_DIALER] on Android 7–9) so Android Telecom
+     * Builds the system prompt [Intent] requesting [RoleManager.ROLE_DIALER] so Android Telecom
      * routes all incoming/outgoing call screens exclusively to CallGuard's [CallGuardInCallService].
      */
-    @Suppress("DEPRECATION")
     fun createRequestDefaultDialerIntent(context: Context): Intent? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(RoleManager::class.java) ?: return null
-            if (!roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) return null
-            return roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
-        }
-
-        return Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
-            putExtra(
-                TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME,
-                context.packageName
-            )
-        }
+        val roleManager = context.getSystemService(RoleManager::class.java) ?: return null
+        if (!roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) return null
+        return roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
     }
 
     /**
@@ -117,7 +88,6 @@ object CallScreeningRoleHelper {
      * Caller ID & Spam app via [RoleManager.ROLE_CALL_SCREENING].
      */
     fun createRequestCallScreeningRoleIntent(context: Context): Intent? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val roleManager = context.getSystemService(RoleManager::class.java) ?: return null
         if (!roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) return null
         return roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)

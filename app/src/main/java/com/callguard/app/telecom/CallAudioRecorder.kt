@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
-import android.os.Build
 import android.os.Environment
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -165,14 +164,7 @@ class CallAudioRecorder(
         )
     }
 
-    @Suppress("DEPRECATION")
-    private fun createMediaRecorder(context: Context): MediaRecorder {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(context)
-        } else {
-            MediaRecorder()
-        }
-    }
+    private fun createMediaRecorder(context: Context): MediaRecorder = MediaRecorder(context)
 
     companion object {
         private const val TAG = "CallAudioRecorder"

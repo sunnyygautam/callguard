@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import android.telecom.Call
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
@@ -139,9 +138,8 @@ object SimSlotResolver {
         val handle: PhoneAccountHandle = callDetails?.accountHandle ?: return null
         val snapshot = loadSnapshot(context)
 
-        // 1. On Android 11+ (API 30+), ask TelephonyManager directly for the subscriptionId of this PhoneAccountHandle.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            ContextCompat.checkSelfPermission(
+        // 1. Ask TelephonyManager directly for the subscriptionId of this PhoneAccountHandle.
+        if (ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.READ_PHONE_STATE
             ) == PackageManager.PERMISSION_GRANTED

@@ -1,6 +1,5 @@
 package com.callguard.app.telecom
 
-import android.os.Build
 import android.os.Bundle
 import android.telecom.Call
 import android.telecom.Connection
@@ -106,7 +105,7 @@ object WhitelistMatcher {
     fun extractAttestedBusinessIdentity(callDetails: Call.Details?): AttestedBusinessIdentity {
         if (callDetails == null) return AttestedBusinessIdentity.NONE
 
-        val isStirShakenPassed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        val isStirShakenPassed =
             callDetails.callerNumberVerificationStatus == Connection.VERIFICATION_STATUS_PASSED
 
         val extraBusinessName = extractBusinessNameFromBundle(callDetails.extras)

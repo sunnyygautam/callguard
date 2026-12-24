@@ -3,7 +3,9 @@ package com.callguard.app.telecom
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
 import android.telecom.VideoProfile
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +26,26 @@ enum class CallLifecycleState {
 }
 
 /**
+ * Normalized audio endpoint categories across API 33 ([CallAudioState]) and API 34+ ([CallEndpoint]).
+ */
+enum class CallAudioEndpointType {
+    EARPIECE,
+    SPEAKER,
+    WIRED_HEADSET,
+    BLUETOOTH,
+    STREAMING
+}
+
+/**
+ * Immutable UI representation of an available Telecom audio endpoint.
+ */
+data class CallAudioEndpointUi(
+    val id: String,
+    val name: String,
+    val type: CallAudioEndpointType
+)
+
+/**
  * Immutable UI snapshot of the active Telecom call owned by [CallGuardInCallService].
  */
 data class ActiveCallUiState(
@@ -34,6 +56,8 @@ data class ActiveCallUiState(
     val connectTimeMillis: Long,
     val isMuted: Boolean = false,
     val isSpeakerOn: Boolean = false,
+    val audioEndpointType: CallAudioEndpointType = CallAudioEndpointType.EARPIECE,
+    val availableAudioEndpoints: List<CallAudioEndpointUi> = emptyList(),
     val isRingerSilenced: Boolean = false,
     val carrierSpamLabel: String? = null,
     val simSlotInfo: SimSlotInfo? = null,
@@ -187,13 +211,47 @@ object CallSessionManager {
         }
     }
 
+    @Suppress("DEPRECATION")
     fun onAudioStateChanged(audioState: CallAudioState) {
-        val isSpeaker = audioState.route == CallAudioState.ROUTE_SPEAKER
+        val mappedType = mapAudioRouteToEndpointType(audioState.route)
+        val isSpeaker = mappedType == CallAudioEndpointType.SPEAKER
         _activeCallState.update { current ->
             current?.copy(
                 isMuted = audioState.isMuted,
-                isSpeakerOn = isSpeaker
+                isSpeakerOn = isSpeaker,
+                audioEndpointType = mappedType
             )
+        }
+    }
+
+    fun onMuteStateChanged(isMuted: Boolean) {
+        _activeCallState.update { current ->
+            current?.copy(isMuted = isMuted)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun onCallEndpointChanged(endpoint: CallEndpoint) {
+        val mappedType = mapCallEndpointType(endpoint.endpointType)
+        _activeCallState.update { current ->
+            current?.copy(
+                isSpeakerOn = mappedType == CallAudioEndpointType.SPEAKER,
+                audioEndpointType = mappedType
+            )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun onAvailableCallEndpointsChanged(endpoints: List<CallEndpoint>) {
+        val mappedList = endpoints.map { endpoint ->
+            CallAudioEndpointUi(
+                id = endpoint.identifier.toString(),
+                name = endpoint.endpointName.toString(),
+                type = mapCallEndpointType(endpoint.endpointType)
+            )
+        }
+        _activeCallState.update { current ->
+            current?.copy(availableAudioEndpoints = mappedList)
         }
     }
 
@@ -233,12 +291,7 @@ object CallSessionManager {
         val call = activeCall ?: return
         val currentState = extractCallState(call)
         if (currentState == Call.STATE_RINGING) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                call.reject(Call.REJECT_REASON_DECLINED)
-            } else {
-                @Suppress("DEPRECATION")
-                call.reject(false, null)
-            }
+            call.reject(Call.REJECT_REASON_DECLINED)
         } else {
             call.disconnect()
         }
@@ -272,16 +325,22 @@ object CallSessionManager {
         service.setMuted(!currentlyMuted)
     }
 
-    @Suppress("DEPRECATION")
     fun toggleSpeaker() {
         val service = serviceRef?.get() ?: return
-        val currentlySpeaker = _activeCallState.value?.isSpeakerOn ?: false
-        val targetRoute = if (currentlySpeaker) {
-            CallAudioState.ROUTE_WIRED_OR_EARPIECE
+        val currentState = _activeCallState.value
+        val currentType = currentState?.audioEndpointType ?: CallAudioEndpointType.EARPIECE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            service.toggleOrCycleCallEndpoint(currentType)
         } else {
-            CallAudioState.ROUTE_SPEAKER
+            @Suppress("DEPRECATION")
+            val targetRoute = if (currentType == CallAudioEndpointType.SPEAKER) {
+                CallAudioState.ROUTE_WIRED_OR_EARPIECE
+            } else {
+                CallAudioState.ROUTE_SPEAKER
+            }
+            @Suppress("DEPRECATION")
+            service.setAudioRoute(targetRoute)
         }
-        service.setAudioRoute(targetRoute)
     }
 
     fun toggleHold() {
@@ -308,11 +367,7 @@ object CallSessionManager {
         val rawNumber = details?.handle?.schemeSpecificPart.orEmpty().trim()
         val callerName = details?.callerDisplayName?.takeIf { it.isNotBlank() }
         val callState = mapTelecomState(extractCallState(call))
-        val isIncoming = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            details?.callDirection == Call.Details.DIRECTION_INCOMING
-        } else {
-            callState == CallLifecycleState.RINGING
-        }
+        val isIncoming = details?.callDirection == Call.Details.DIRECTION_INCOMING
         val previous = if (isNewCall) null else _activeCallState.value
         val connectTime = when {
             details != null && details.connectTimeMillis > 0L -> details.connectTimeMillis
@@ -333,6 +388,8 @@ object CallSessionManager {
             connectTimeMillis = connectTime,
             isMuted = previous?.isMuted ?: false,
             isSpeakerOn = previous?.isSpeakerOn ?: false,
+            audioEndpointType = previous?.audioEndpointType ?: CallAudioEndpointType.EARPIECE,
+            availableAudioEndpoints = previous?.availableAudioEndpoints ?: emptyList(),
             isRingerSilenced = if (callState == CallLifecycleState.RINGING) {
                 previous?.isRingerSilenced ?: false
             } else {
@@ -346,13 +403,51 @@ object CallSessionManager {
         )
     }
 
-    @Suppress("DEPRECATION")
-    private fun extractCallState(call: Call): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            call.details.state
-        } else {
-            call.state
+    private fun extractCallState(call: Call): Int = call.details.state
+
+    internal fun mapCallEndpointType(endpointType: Int): CallAudioEndpointType {
+        return when (endpointType) {
+            CallEndpoint.TYPE_SPEAKER -> CallAudioEndpointType.SPEAKER
+            CallEndpoint.TYPE_BLUETOOTH -> CallAudioEndpointType.BLUETOOTH
+            CallEndpoint.TYPE_WIRED_HEADSET -> CallAudioEndpointType.WIRED_HEADSET
+            CallEndpoint.TYPE_STREAMING -> CallAudioEndpointType.STREAMING
+            else -> CallAudioEndpointType.EARPIECE
         }
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun mapAudioRouteToEndpointType(route: Int): CallAudioEndpointType {
+        return when (route) {
+            CallAudioState.ROUTE_SPEAKER -> CallAudioEndpointType.SPEAKER
+            CallAudioState.ROUTE_BLUETOOTH -> CallAudioEndpointType.BLUETOOTH
+            CallAudioState.ROUTE_WIRED_HEADSET -> CallAudioEndpointType.WIRED_HEADSET
+            CallAudioState.ROUTE_STREAMING -> CallAudioEndpointType.STREAMING
+            else -> CallAudioEndpointType.EARPIECE
+        }
+    }
+
+    /**
+     * Picks the next audio endpoint when the user taps the audio route control.
+     * - With 2 routes (e.g., Earpiece & Speaker): toggles between them.
+     * - With Bluetooth/additional routes: cycles cleanly through available endpoints.
+     */
+    internal fun chooseNextAudioEndpointType(
+        current: CallAudioEndpointType,
+        available: List<CallAudioEndpointType>
+    ): CallAudioEndpointType {
+        val unique = available.distinct()
+        if (unique.isEmpty()) {
+            return if (current == CallAudioEndpointType.SPEAKER) {
+                CallAudioEndpointType.EARPIECE
+            } else {
+                CallAudioEndpointType.SPEAKER
+            }
+        }
+        val currentIdx = unique.indexOf(current)
+        if (currentIdx == -1) {
+            return unique.firstOrNull { it != current } ?: unique.first()
+        }
+        return unique[(currentIdx + 1) % unique.size]
     }
 
     internal fun mapTelecomState(telecomState: Int): CallLifecycleState {

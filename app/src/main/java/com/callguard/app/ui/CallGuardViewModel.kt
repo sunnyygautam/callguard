@@ -153,6 +153,7 @@ data class CallGuardUiState(
     val callHistorySearchQuery: String = "",
     val hasCallLogPermission: Boolean = false,
     val hasNotificationPermission: Boolean = true,
+    val canUseFullScreenIntent: Boolean = true,
     val isLoadingCallHistory: Boolean = false,
     val callHistoryMlScores: Map<Long, SpamMlAnalysisResult> = emptyMap(),
     val callHistoryCategories: Map<Long, CallerCategoryResult> = emptyMap(),
@@ -249,7 +250,8 @@ class CallGuardViewModel(
     private val localBackupExporter: LocalBackupExporter,
     initialStatus: CallScreeningStatus,
     initialHasRecordAudioPermission: Boolean = false,
-    initialBatteryOptimizationStatus: BatteryOptimizationStatus = BatteryOptimizationStatus()
+    initialBatteryOptimizationStatus: BatteryOptimizationStatus = BatteryOptimizationStatus(),
+    initialCanUseFullScreenIntent: Boolean = true
 ) : ViewModel() {
 
     private data class FormState(
@@ -296,6 +298,7 @@ class CallGuardViewModel(
         val callHistorySearchQuery: String = "",
         val hasCallLogPermission: Boolean = false,
         val hasNotificationPermission: Boolean = true,
+        val canUseFullScreenIntent: Boolean = true,
         val isLoadingCallHistory: Boolean = false,
         val isExportingBackup: Boolean = false,
         val lastBackupResult: BackupExportResult.Success? = null,
@@ -349,6 +352,7 @@ class CallGuardViewModel(
         PhoneUiState(
             hasRecordAudioPermission = initialHasRecordAudioPermission,
             batteryOptimizationStatus = initialBatteryOptimizationStatus,
+            canUseFullScreenIntent = initialCanUseFullScreenIntent,
             hasContactsPermission = deviceContactsRepository.hasContactsPermission(),
             hasCallLogPermission = deviceCallLogRepository.hasCallLogPermission()
         )
@@ -614,6 +618,7 @@ class CallGuardViewModel(
             callHistorySearchQuery = phone.callHistorySearchQuery,
             hasCallLogPermission = phone.hasCallLogPermission,
             hasNotificationPermission = phone.hasNotificationPermission,
+            canUseFullScreenIntent = phone.canUseFullScreenIntent,
             isLoadingCallHistory = phone.isLoadingCallHistory,
             callHistoryMlScores = analytics.historyAnalytics.mlScores,
             callHistoryCategories = analytics.historyAnalytics.categories,
@@ -630,6 +635,7 @@ class CallGuardViewModel(
             screeningStatus = initialStatus,
             batteryOptimizationStatus = initialBatteryOptimizationStatus,
             hasRecordAudioPermission = initialHasRecordAudioPermission,
+            canUseFullScreenIntent = initialCanUseFullScreenIntent,
             hasContactsPermission = deviceContactsRepository.hasContactsPermission(),
             hasCallLogPermission = deviceCallLogRepository.hasCallLogPermission()
         )
@@ -1350,6 +1356,10 @@ class CallGuardViewModel(
         phoneUiState.update { it.copy(hasNotificationPermission = granted) }
     }
 
+    fun updateCanUseFullScreenIntent(allowed: Boolean) {
+        phoneUiState.update { it.copy(canUseFullScreenIntent = allowed) }
+    }
+
     fun updateBatteryOptimizationStatus(status: BatteryOptimizationStatus) {
         phoneUiState.update { it.copy(batteryOptimizationStatus = status) }
     }
@@ -1731,7 +1741,8 @@ class CallGuardViewModel(
         private val localBackupExporter: LocalBackupExporter,
         private val initialStatus: CallScreeningStatus,
         private val initialHasRecordAudioPermission: Boolean = false,
-        private val initialBatteryOptimizationStatus: BatteryOptimizationStatus = BatteryOptimizationStatus()
+        private val initialBatteryOptimizationStatus: BatteryOptimizationStatus = BatteryOptimizationStatus(),
+        private val initialCanUseFullScreenIntent: Boolean = true
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1748,7 +1759,8 @@ class CallGuardViewModel(
                     localBackupExporter = localBackupExporter,
                     initialStatus = initialStatus,
                     initialHasRecordAudioPermission = initialHasRecordAudioPermission,
-                    initialBatteryOptimizationStatus = initialBatteryOptimizationStatus
+                    initialBatteryOptimizationStatus = initialBatteryOptimizationStatus,
+                    initialCanUseFullScreenIntent = initialCanUseFullScreenIntent
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

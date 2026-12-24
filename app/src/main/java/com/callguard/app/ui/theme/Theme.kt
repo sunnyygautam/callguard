@@ -1,7 +1,6 @@
 package com.callguard.app.ui.theme
 
 import android.app.Activity
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -109,7 +108,7 @@ fun CallGuardTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val supportsDynamicColor = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val supportsDynamicColor = dynamicColor
 
     val colorScheme = when {
         supportsDynamicColor && darkTheme -> dynamicDarkColorScheme(context)
