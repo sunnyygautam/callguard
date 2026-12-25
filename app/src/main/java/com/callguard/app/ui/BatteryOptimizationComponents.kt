@@ -138,7 +138,9 @@ fun BatteryOptimizationCard(
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = accentColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -215,8 +217,11 @@ fun BatteryOptimizationCard(
 @Composable
 fun BatteryOptimizationRationaleDialog(
     onConfirmExclude: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    status: BatteryOptimizationStatus = BatteryOptimizationStatus(),
+    openAppInfoDirectly: Boolean = false
 ) {
+    val useAppInfoInstructions = openAppInfoDirectly || status.isBackgroundRestricted
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -264,7 +269,13 @@ fun BatteryOptimizationRationaleDialog(
                 }
 
                 Text(
-                    text = stringResource(R.string.battery_opt_dialog_body),
+                    text = stringResource(
+                        if (useAppInfoInstructions) {
+                            R.string.battery_opt_dialog_body_app_info
+                        } else {
+                            R.string.battery_opt_dialog_body
+                        }
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -280,16 +291,24 @@ fun BatteryOptimizationRationaleDialog(
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        RationaleHighlightRow(
-                            icon = Icons.Rounded.Security,
-                            title = stringResource(R.string.battery_opt_dialog_point_screening_title),
-                            description = stringResource(R.string.battery_opt_dialog_point_screening_desc)
-                        )
-                        RationaleHighlightRow(
-                            icon = Icons.Rounded.FiberManualRecord,
-                            title = stringResource(R.string.battery_opt_dialog_point_recording_title),
-                            description = stringResource(R.string.battery_opt_dialog_point_recording_desc)
-                        )
+                        if (useAppInfoInstructions) {
+                            RationaleHighlightRow(
+                                icon = Icons.Rounded.Settings,
+                                title = stringResource(R.string.battery_opt_dialog_steps_title),
+                                description = stringResource(R.string.battery_opt_dialog_steps_desc)
+                            )
+                        } else {
+                            RationaleHighlightRow(
+                                icon = Icons.Rounded.Security,
+                                title = stringResource(R.string.battery_opt_dialog_point_screening_title),
+                                description = stringResource(R.string.battery_opt_dialog_point_screening_desc)
+                            )
+                            RationaleHighlightRow(
+                                icon = Icons.Rounded.FiberManualRecord,
+                                title = stringResource(R.string.battery_opt_dialog_point_recording_title),
+                                description = stringResource(R.string.battery_opt_dialog_point_recording_desc)
+                            )
+                        }
                     }
                 }
 
@@ -321,7 +340,15 @@ fun BatteryOptimizationRationaleDialog(
                             .testTag("battery_opt_dialog_confirm")
                     ) {
                         Spacer(modifier = Modifier.width(2.dp))
-                        Text(text = stringResource(R.string.battery_opt_dialog_confirm))
+                        Text(
+                            text = stringResource(
+                                if (useAppInfoInstructions) {
+                                    R.string.battery_opt_dialog_confirm_app_info
+                                } else {
+                                    R.string.battery_opt_dialog_confirm
+                                }
+                            )
+                        )
                     }
                 }
             }

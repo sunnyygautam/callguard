@@ -2,11 +2,17 @@ package com.callguard.app
 
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
+import com.callguard.app.data.local.BlockedCallLogEntity
+import com.callguard.app.data.repository.DeviceCallLogEntry
+import com.callguard.app.data.repository.DeviceCallType
+import com.callguard.app.telecom.BatteryOptimizationHelper
 import com.callguard.app.telecom.BatteryOptimizationStatus
 import com.callguard.app.telecom.CallAudioEndpointType
 import com.callguard.app.telecom.CallScreeningStatus
 import com.callguard.app.telecom.CallSessionManager
+import com.callguard.app.telecom.CarrierSpamDetector
 import com.callguard.app.telecom.DeviceCompatibilityHelper
+import com.callguard.app.ui.CarrierSpamCallMatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -142,5 +148,118 @@ class CallCompatibilityTest {
         val missingFsi = allRequired.copy(canUseFullScreenIntent = false)
         assertEquals(5, missingFsi.requiredReadyCount)
         assertFalse(missingFsi.allRequiredReady)
+    }
+
+    @Test
+    fun carrierSpamDetector_recognizesNewLabelsAndRejectsNegatives() {
+        assertTrue(CarrierSpamDetector.isExplicitSpamLabel("Suspected Spam"))
+        assertTrue(CarrierSpamDetector.isExplicitSpamLabel("Telemarketer"))
+        assertTrue(CarrierSpamDetector.isExplicitSpamLabel("Potential Risk"))
+        assertTrue(CarrierSpamDetector.isExplicitSpamLabel("Spam Caller"))
+        assertTrue(CarrierSpamDetector.isExplicitSpamLabel("Promotional Call"))
+        assertFalse(CarrierSpamDetector.isExplicitSpamLabel("Not Spam"))
+        assertFalse(CarrierSpamDetector.isExplicitSpamLabel("Non-Spam"))
+        assertFalse(CarrierSpamDetector.isExplicitSpamLabel("Verified Business"))
+        assertFalse(CarrierSpamDetector.isExplicitSpamLabel("Rahul Jio"))
+    }
+
+    @Test
+    fun blockedCallLog_countsStirShakenAndCarrierLabelAsCarrierReportedSpam() {
+        val stirShakenLog = BlockedCallLogEntity(
+            id = 1L,
+            phoneNumber = "+919876543210",
+            normalizedNumber = "+919876543210",
+            matchedPrefix = BlockedCallLogEntity.STIR_SHAKEN_PREFIX_KEY,
+            matchedLabel = "Caller ID verification failed",
+            blockedAt = 1000L
+        )
+        assertTrue(stirShakenLog.isCarrierReportedSpam)
+        assertTrue(stirShakenLog.effectiveCarrierLabel.contains("STIR/SHAKEN"))
+
+        val manualRuleWithCarrierLabel = BlockedCallLogEntity(
+            id = 2L,
+            phoneNumber = "+911408881234",
+            normalizedNumber = "+911408881234",
+            matchedPrefix = "+91140",
+            matchedLabel = "Telemarketer prefix",
+            blockedAt = 2000L,
+            carrierSpamLabel = "Suspected Spam"
+        )
+        assertTrue(manualRuleWithCarrierLabel.isCarrierReportedSpam)
+        assertEquals("Suspected Spam", manualRuleWithCarrierLabel.effectiveCarrierLabel)
+    }
+
+    @Test
+    fun findDeviceCarrierSpamEntries_returnsUncorrelatedIncomingSpamCallsOnly() {
+        val now = 1_700_000_000_000L
+        val alreadyLogged = BlockedCallLogEntity(
+            id = 10L,
+            phoneNumber = "+919999900001",
+            normalizedNumber = "+919999900001",
+            matchedPrefix = BlockedCallLogEntity.CARRIER_SPAM_PREFIX_KEY,
+            matchedLabel = "Spam Likely",
+            blockedAt = now,
+            carrierSpamLabel = "Spam Likely"
+        )
+        val deviceLogs = listOf(
+            DeviceCallLogEntry(
+                id = 1L,
+                number = "+919999900001",
+                cachedName = "Spam Likely",
+                dateMillis = now + 5_000L,
+                durationSeconds = 0L,
+                type = DeviceCallType.REJECTED
+            ),
+            DeviceCallLogEntry(
+                id = 2L,
+                number = "+919999900002",
+                cachedName = "Suspected Spam",
+                dateMillis = now + 20_000L,
+                durationSeconds = 0L,
+                type = DeviceCallType.MISSED
+            ),
+            DeviceCallLogEntry(
+                id = 3L,
+                number = "+919999900003",
+                cachedName = "Scam Likely",
+                dateMillis = now + 30_000L,
+                durationSeconds = 0L,
+                type = DeviceCallType.OUTGOING
+            ),
+            DeviceCallLogEntry(
+                id = 4L,
+                number = "+919999900004",
+                cachedName = "Mom",
+                dateMillis = now + 40_000L,
+                durationSeconds = 120L,
+                type = DeviceCallType.INCOMING
+            )
+        )
+
+        val result = CarrierSpamCallMatcher.findDeviceCarrierSpamEntries(
+            deviceLogs = deviceLogs,
+            screenedLogs = listOf(alreadyLogged)
+        )
+        assertEquals(listOf(2L), result.map { it.id })
+    }
+
+    @Test
+    fun batteryHelper_opensAppInfoDirectlyWhenBackgroundRestricted() {
+        assertTrue(
+            BatteryOptimizationHelper.shouldOpenAppInfoDirectly(
+                BatteryOptimizationStatus(
+                    isIgnoringBatteryOptimizations = true,
+                    isBackgroundRestricted = true
+                )
+            )
+        )
+        assertFalse(
+            BatteryOptimizationHelper.shouldOpenAppInfoDirectly(
+                BatteryOptimizationStatus(
+                    isIgnoringBatteryOptimizations = false,
+                    isBackgroundRestricted = false
+                )
+            )
+        )
     }
 }

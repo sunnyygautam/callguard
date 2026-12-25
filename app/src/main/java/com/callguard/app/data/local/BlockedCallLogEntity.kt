@@ -76,9 +76,10 @@ data class BlockedCallLogEntity(
     val isBlocked: Boolean
         get() = !isSilenced
 
-    /** True when this record originated from the Carrier-Reported Spam protection layer. */
+    /** True when this record originated from a carrier-reported spam or verification warning. */
     val isCarrierReportedSpam: Boolean
         get() = matchedPrefix.equals(CARRIER_SPAM_PREFIX_KEY, ignoreCase = true) ||
+            matchedPrefix.equals(STIR_SHAKEN_PREFIX_KEY, ignoreCase = true) ||
             carrierSpamLabel.isNotBlank()
 
     /**
@@ -93,10 +94,23 @@ data class BlockedCallLogEntity(
                 .replace("Carrier reported:", "", ignoreCase = true)
                 .replace("(Silenced)", "", ignoreCase = true)
                 .trim()
-            return cleanedFromReason.ifEmpty { "Carrier Reported Spam" }
+            val isStirShaken = matchedPrefix.equals(STIR_SHAKEN_PREFIX_KEY, ignoreCase = true)
+            if (cleanedFromReason.isNotEmpty()) {
+                return if (isStirShaken && !cleanedFromReason.contains("STIR/SHAKEN", ignoreCase = true)) {
+                    "$cleanedFromReason (STIR/SHAKEN)"
+                } else {
+                    cleanedFromReason
+                }
+            }
+            return if (isStirShaken) {
+                "Suspected Spoofed Caller (STIR/SHAKEN)"
+            } else {
+                "Carrier Reported Spam"
+            }
         }
 
     companion object {
         const val CARRIER_SPAM_PREFIX_KEY = "Carrier Spam"
+        const val STIR_SHAKEN_PREFIX_KEY = "STIR/SHAKEN"
     }
 }

@@ -158,6 +158,7 @@ data class CallGuardUiState(
     val callHistoryMlScores: Map<Long, SpamMlAnalysisResult> = emptyMap(),
     val callHistoryCategories: Map<Long, CallerCategoryResult> = emptyMap(),
     val callHistoryCarrierTreatments: Map<Long, TreatedCallBadgeInfo> = emptyMap(),
+    val deviceCarrierSpamEntries: List<DeviceCallLogEntry> = emptyList(),
     val isExportingBackup: Boolean = false,
     val lastBackupResult: BackupExportResult.Success? = null,
     val isRestoringBackup: Boolean = false,
@@ -177,6 +178,9 @@ data class CallGuardUiState(
 
     val carrierSpamTotalCount: Int
         get() = blockedCallLogs.count { it.isCarrierReportedSpam }
+
+    val carrierSpamCombinedCount: Int
+        get() = carrierSpamTotalCount + deviceCarrierSpamEntries.size
 
     val carrierSpamBlockedCount: Int
         get() = blockedCallLogs.count { it.isCarrierReportedSpam && it.isBlocked }
@@ -332,10 +336,15 @@ class CallGuardViewModel(
         val categories: Map<Long, CallerCategoryResult> = emptyMap()
     )
 
+    private data class CarrierCorrelationBundle(
+        val treatments: Map<Long, TreatedCallBadgeInfo>,
+        val deviceCarrierSpamEntries: List<DeviceCallLogEntry>
+    )
+
     private data class DerivedAnalyticsBundle(
         val historyAnalytics: CallHistoryAnalyticsSnapshot,
         val last7DaysSummary: BlockedCallsSummary,
-        val carrierTreatments: Map<Long, TreatedCallBadgeInfo>
+        val carrierCorrelation: CarrierCorrelationBundle
     )
 
     private val recordingPlayer = CallRecordingPlayer()
@@ -445,9 +454,15 @@ class CallGuardViewModel(
         visibleDeviceLogs to screenedLogs
     }.distinctUntilChanged()
         .mapLatest { (visibleDeviceLogs, screenedLogs) ->
-            CarrierSpamCallMatcher.correlateDeviceCallLogs(
-                deviceLogs = visibleDeviceLogs,
-                screenedLogs = screenedLogs
+            CarrierCorrelationBundle(
+                treatments = CarrierSpamCallMatcher.correlateDeviceCallLogs(
+                    deviceLogs = visibleDeviceLogs,
+                    screenedLogs = screenedLogs
+                ),
+                deviceCarrierSpamEntries = CarrierSpamCallMatcher.findDeviceCarrierSpamEntries(
+                    deviceLogs = visibleDeviceLogs,
+                    screenedLogs = screenedLogs
+                )
             )
         }
         .flowOn(Dispatchers.Default)
@@ -456,8 +471,8 @@ class CallGuardViewModel(
         callHistoryAnalyticsState,
         last7DaysSummaryState,
         carrierTreatmentCorrelationState
-    ) { historyAnalytics, summary, carrierTreatments ->
-        DerivedAnalyticsBundle(historyAnalytics, summary, carrierTreatments)
+    ) { historyAnalytics, summary, carrierCorrelation ->
+        DerivedAnalyticsBundle(historyAnalytics, summary, carrierCorrelation)
     }
 
     val uiState: StateFlow<CallGuardUiState> = combine(
@@ -622,7 +637,8 @@ class CallGuardViewModel(
             isLoadingCallHistory = phone.isLoadingCallHistory,
             callHistoryMlScores = analytics.historyAnalytics.mlScores,
             callHistoryCategories = analytics.historyAnalytics.categories,
-            callHistoryCarrierTreatments = analytics.carrierTreatments,
+            callHistoryCarrierTreatments = analytics.carrierCorrelation.treatments,
+            deviceCarrierSpamEntries = analytics.carrierCorrelation.deviceCarrierSpamEntries,
             isExportingBackup = phone.isExportingBackup,
             lastBackupResult = phone.lastBackupResult,
             isRestoringBackup = phone.isRestoringBackup,
@@ -847,6 +863,31 @@ class CallGuardViewModel(
             rawNumber = number,
             callerName = log.effectiveCarrierLabel
         )
+    }
+
+    fun blockNumberPermanentlyFromCallLog(entry: DeviceCallLogEntry) {
+        val number = entry.number.trim()
+        if (number.isBlank()) return
+        quickBlockNumberFromSwipe(
+            rawNumber = number,
+            callerName = entry.cachedName?.takeIf { it.isNotBlank() } ?: "Carrier Spam"
+        )
+    }
+
+    fun prefillWhitelistFromCallLog(entry: DeviceCallLogEntry) {
+        val number = entry.number.trim()
+        val label = entry.cachedName?.trim().orEmpty()
+        whitelistFormState.value = WhitelistFormState(
+            entryType = WhitelistEntryType.VERIFIED_CONTACT,
+            nameInput = "",
+            numberInput = number.take(24),
+            notesInput = if (label.isNotBlank()) "Carrier-flagged: $label".take(80) else "CLI / campaign update",
+            errorMessage = null
+        )
+        openWhitelistScreen()
+        viewModelScope.launch {
+            _events.emit(CallGuardEvent.WhitelistPrefilled(number.ifBlank { label }))
+        }
     }
 
     fun setWhitelistTrustMode(mode: WhitelistTrustMode) {

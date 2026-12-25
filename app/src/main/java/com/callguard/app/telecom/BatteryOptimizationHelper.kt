@@ -43,9 +43,33 @@ object BatteryOptimizationHelper {
     }
 
     /**
+     * Returns true when Android's background restriction toggle is enabled for CallCalm.
+     * On Android 13–16, `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` cannot clear background
+     * restriction; users must switch **App battery usage → Unrestricted** on the App Info screen.
+     */
+    fun shouldOpenAppInfoDirectly(status: BatteryOptimizationStatus): Boolean {
+        return status.isBackgroundRestricted
+    }
+
+    /**
+     * Builds the recommended [Intent] to fix CallCalm's battery status based on [status]:
+     * opens App Info directly when background-restricted (or when the direct system prompt is
+     * unavailable), otherwise invokes the direct battery exemption dialog.
+     */
+    fun createRecommendedFixIntent(
+        context: Context,
+        status: BatteryOptimizationStatus
+    ): Intent {
+        if (shouldOpenAppInfoDirectly(status)) {
+            return createAppBatteryInfoIntent(context)
+        }
+        return createRequestExemptionIntent(context)
+    }
+
+    /**
      * Builds the direct system dialog [Intent] requesting battery optimization exemption for
-     * CallGuard. Falls back gracefully to the system battery optimization settings list or
-     * App Details screen if an OEM firmware does not resolve the direct prompt.
+     * CallGuard. Falls back gracefully to CallGuard's App Info screen or the global battery
+     * optimization settings list if an OEM firmware does not resolve the direct prompt.
      */
     fun createRequestExemptionIntent(context: Context): Intent {
         val directPromptIntent = Intent(
@@ -59,18 +83,26 @@ object BatteryOptimizationHelper {
     }
 
     /**
-     * Builds an [Intent] opening Android's Battery Optimization settings list, falling back
-     * to CallGuard's App Info settings page when unavailable.
+     * Builds an [Intent] opening CallCalm's own App Info screen where users on Android 13–16
+     * (including AI+ / nxtQ) can set **App battery usage → Unrestricted** directly.
      */
-    fun createBatterySettingsIntent(context: Context): Intent {
-        val settingsIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        if (settingsIntent.resolveActivity(context.packageManager) != null) {
-            return settingsIntent
-        }
+    fun createAppBatteryInfoIntent(context: Context): Intent {
         return Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${context.packageName}")
         )
+    }
+
+    /**
+     * Builds an [Intent] opening CallCalm's App Info page (where **App battery usage → Unrestricted**
+     * lives on Android 13–16), falling back to the global Battery Optimization settings list if needed.
+     */
+    fun createBatterySettingsIntent(context: Context): Intent {
+        val appInfoIntent = createAppBatteryInfoIntent(context)
+        if (appInfoIntent.resolveActivity(context.packageManager) != null) {
+            return appInfoIntent
+        }
+        return Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
     }
 
     /**

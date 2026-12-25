@@ -408,12 +408,17 @@
     <string name="battery_opt_dialog_point_screening_desc">Keeps CallScreeningService responsive for spam blocking, Blocked List rules, and Do Not Disturb.</string>
     <string name="battery_opt_dialog_point_recording_title">Stable Call Recording</string>
     <string name="battery_opt_dialog_point_recording_desc">Prevents Android Doze mode from interrupting active call recording during long or locked-screen calls.</string>
+    <string name="battery_opt_dialog_body_app_info">Android kept background restriction enabled. Open CallCalm App Info to switch battery usage to Unrestricted manually.</string>
+    <string name="battery_opt_dialog_steps_title">How to enable Unrestricted Battery</string>
+    <string name="battery_opt_dialog_steps_desc">In App Info, tap App battery usage (or Battery) → select Unrestricted. Also turn off “Allow background activity” limits if shown.</string>
     <string name="battery_opt_dialog_confirm">Allow Unrestricted</string>
+    <string name="battery_opt_dialog_confirm_app_info">Open App Info</string>
     <string name="battery_opt_dialog_not_now">Not Now</string>
     <string name="battery_opt_recording_banner">Battery optimization is active and may interrupt background call recording.</string>
     <string name="battery_opt_recording_banner_cta">Exclude</string>
-    <string name="snackbar_battery_opt_granted">CallCalm excluded from battery optimizations</string>
-    <string name="snackbar_battery_opt_still_restricted">Battery optimization is still enabled for CallCalm</string>
+    <string name="snackbar_battery_opt_granted">CallCalm is now set to Unrestricted battery</string>
+    <string name="snackbar_battery_opt_still_restricted">Still restricted — tap App Info to set Battery to Unrestricted</string>
+    <string name="snackbar_battery_opt_action_app_info">App Info</string>
     <string name="snackbar_battery_opt_unavailable">Battery optimization settings are unavailable on this device</string>
 
     <!-- Unknown Caller Auto-Categorization & Recent Call History Swipe Gestures -->
@@ -740,6 +745,11 @@
     <string name="history_filter_blocked">Blocked</string>
     <string name="history_filter_silenced">Silenced</string>
 
+    <string name="shield_row_carrier_activity_sub_with_log">%1$d blocked • %2$d silenced • %3$d from call log</string>
+    <string name="carrier_activity_section_screened">Screened by CallCalm (%1$d)</string>
+    <string name="carrier_activity_section_device_log">From Device Call Log (%1$d)</string>
+    <string name="carrier_activity_section_device_log_hint">Calls already labeled as spam/scam in Android Call Log</string>
+    <string name="treatment_badge_carrier_flagged">Carrier-Flagged</string>
     <string name="treatment_badge_blocked">Blocked</string>
     <string name="treatment_badge_silenced">Silenced</string>
     <string name="carrier_activity_action_trust">Trust</string>
@@ -747,7 +757,15 @@
     <string name="carrier_activity_cd_block_perm">Permanently block %1$s</string>
 
     <string name="carrier_activity_empty_title">No carrier spam calls yet</string>
-    <string name="carrier_activity_empty_body">When your mobile carrier flags an incoming call as Spam Likely, Scam Likely, or Fraud Risk, it will appear here showing whether it was silenced or blocked.</string>
+    <string name="carrier_activity_empty_body">When your mobile carrier flags an incoming call as Spam Likely, Scam Likely, Suspected Spam, or STIR/SHAKEN failed, it will appear here showing whether it was silenced or blocked.</string>
+    <string name="carrier_activity_empty_role_missing_title">Call Screening role not enabled</string>
+    <string name="carrier_activity_empty_role_missing_body">Set CallCalm as your default Caller ID &amp; Spam app in Permissions &amp; System so it can detect and log carrier-reported spam calls automatically.</string>
+    <string name="carrier_activity_empty_role_missing_cta">Open Permissions &amp; System</string>
+    <string name="carrier_activity_empty_blocker_paused_title">Spam protection is paused</string>
+    <string name="carrier_activity_empty_blocker_paused_body">Turn on Spam Call Blocker and Carrier-Reported Spam Calls to automatically catch and log spam warnings from your carrier.</string>
+    <string name="carrier_activity_empty_blocker_paused_cta">Open Spam Protection</string>
+    <string name="carrier_activity_empty_carrier_toggle_off_title">Carrier spam detection is off</string>
+    <string name="carrier_activity_empty_carrier_toggle_off_body">Enable Carrier-Reported Spam Calls in Spam Protection to automatically block or silence calls flagged by your carrier.</string>
     <string name="carrier_activity_filter_empty_title">No matching calls</string>
     <string name="carrier_activity_filter_empty_body">No carrier-reported spam calls match the selected filter.</string>
     <string name="history_filter_empty_title">No matching screened calls</string>

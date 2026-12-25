@@ -98,6 +98,7 @@ import com.callguard.app.telecom.DeviceCompatibilityHelper
 import com.callguard.app.ui.theme.LocalCallGuardHeroColors
 import com.callguard.app.ui.theme.ShieldActiveEmerald
 import com.callguard.app.ui.theme.ShieldWarningAmber
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -119,11 +120,16 @@ fun CallGuardScreen(
     val coroutineScope = rememberCoroutineScope()
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showBatteryRationaleDialog by remember { mutableStateOf(false) }
+    var triedDirectBatteryPrompt by remember { mutableStateOf(false) }
 
     // Re-check role, phone permissions, mic permission, notification permission, battery status, contacts, and call history on resume.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.updateScreeningStatus(CallScreeningRoleHelper.getStatus(context))
-        viewModel.updateBatteryOptimizationStatus(BatteryOptimizationHelper.getStatus(context))
+        val resumedBatteryStatus = BatteryOptimizationHelper.getStatus(context)
+        viewModel.updateBatteryOptimizationStatus(resumedBatteryStatus)
+        if (resumedBatteryStatus.isUnrestricted) {
+            triedDirectBatteryPrompt = false
+        }
         viewModel.updateNotificationPermissionStatus(
             CallNotificationManager.hasNotificationPermission(context)
         )
@@ -197,27 +203,54 @@ fun CallGuardScreen(
         }
     }
 
-    // Activity Result launcher for Android's Battery Optimization exclusion prompt / settings
+    // Activity Result launcher for Android's Battery Optimization exclusion prompt / App Info settings
     val batteryOptimizationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        val updatedBatteryStatus = BatteryOptimizationHelper.getStatus(context)
-        viewModel.updateBatteryOptimizationStatus(updatedBatteryStatus)
-        val msgRes = if (updatedBatteryStatus.isUnrestricted) {
-            R.string.snackbar_battery_opt_granted
-        } else {
-            R.string.snackbar_battery_opt_still_restricted
-        }
         coroutineScope.launch {
-            snackbarHostState.showSnackbar(context.getString(msgRes))
+            // Brief delay lets Android 13–16 PowerManager / ActivityManager propagate the updated toggle.
+            delay(250L)
+            val updatedBatteryStatus = BatteryOptimizationHelper.getStatus(context)
+            viewModel.updateBatteryOptimizationStatus(updatedBatteryStatus)
+            if (updatedBatteryStatus.isUnrestricted) {
+                triedDirectBatteryPrompt = false
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.snackbar_battery_opt_granted)
+                )
+            } else {
+                triedDirectBatteryPrompt = true
+                val result = snackbarHostState.showSnackbar(
+                    message = context.getString(R.string.snackbar_battery_opt_still_restricted),
+                    actionLabel = context.getString(R.string.snackbar_battery_opt_action_app_info),
+                    duration = SnackbarDuration.Long
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    try {
+                        context.startActivity(
+                            BatteryOptimizationHelper.createAppBatteryInfoIntent(context)
+                        )
+                    } catch (_: ActivityNotFoundException) {
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.snackbar_battery_opt_unavailable)
+                        )
+                    }
+                }
+            }
         }
     }
 
     val launchBatteryExemptionPrompt: () -> Unit = {
+        val currentStatus = BatteryOptimizationHelper.getStatus(context)
+        val shouldOpenAppInfo = triedDirectBatteryPrompt ||
+            BatteryOptimizationHelper.shouldOpenAppInfoDirectly(currentStatus)
+        val intent = if (shouldOpenAppInfo) {
+            BatteryOptimizationHelper.createAppBatteryInfoIntent(context)
+        } else {
+            triedDirectBatteryPrompt = true
+            BatteryOptimizationHelper.createRecommendedFixIntent(context, currentStatus)
+        }
         try {
-            batteryOptimizationLauncher.launch(
-                BatteryOptimizationHelper.createRequestExemptionIntent(context)
-            )
+            batteryOptimizationLauncher.launch(intent)
         } catch (_: ActivityNotFoundException) {
             coroutineScope.launch {
                 snackbarHostState.showSnackbar(
@@ -707,7 +740,10 @@ fun CallGuardScreen(
             onDismiss = {
                 showBatteryRationaleDialog = false
                 viewModel.setBatteryOptimizationPromptDismissed(true)
-            }
+            },
+            status = uiState.batteryOptimizationStatus,
+            openAppInfoDirectly = triedDirectBatteryPrompt ||
+                BatteryOptimizationHelper.shouldOpenAppInfoDirectly(uiState.batteryOptimizationStatus)
         )
     }
 
@@ -922,9 +958,14 @@ fun CallGuardScreen(
                                     onOpenSpamSettings = {
                                         viewModel.openShieldDestination(ShieldDestination.SPAM_PROTECTION)
                                     },
+                                    onOpenPermissions = {
+                                        viewModel.openShieldDestination(ShieldDestination.PERMISSIONS_SYSTEM)
+                                    },
                                     onTrustCaller = viewModel::prefillWhitelistFromBlockedCall,
                                     onBlockPermanently = viewModel::blockNumberPermanentlyFromCarrierLog,
                                     onDeleteLog = viewModel::deleteBlockedCall,
+                                    onTrustCallLogCaller = viewModel::prefillWhitelistFromCallLog,
+                                    onBlockCallLogPermanently = viewModel::blockNumberPermanentlyFromCallLog,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

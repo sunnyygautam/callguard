@@ -163,11 +163,7 @@ class PrefixCallScreeningService : CallScreeningService() {
                                 spamProbability = mlAnalysis.probabilityPercent,
                                 mlReason = mlAnalysis.topReason,
                                 actionTaken = CallScreeningActionType.fromSilenceOnly(decision.silenceOnly),
-                                carrierSpamLabel = if (isCarrierSpamDecision) {
-                                    detectedCarrierLabel.orEmpty()
-                                } else {
-                                    ""
-                                }
+                                carrierSpamLabel = detectedCarrierLabel.orEmpty()
                             )
                             if (settings.notificationsEnabled) {
                                 if (isCarrierSpamDecision) {

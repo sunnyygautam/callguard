@@ -36,18 +36,22 @@ object CarrierSpamDetector {
      */
     private val CARRIER_SPAM_LABEL_REGEX = Regex(
         pattern = "\\b(" +
-            "spam(\\s*(likely|risk|call|alert|suspected|detected|warning))?" +
-            "|potential\\s+spam" +
-            "|suspected\\s+(spam|scam|fraud|telemarketer)" +
+            "spam(\\s*(likely|risk|call|alert|suspected|detected|warning|caller|number))?" +
+            "|potential\\s+(spam|scam|fraud|risk)" +
+            "|suspected\\s+(spam|scam|fraud|telemarketer|robocall|caller)?" +
             "|possible\\s+(spam|scam|fraud)" +
             "|likely\\s+(spam|scam|fraud)" +
-            "|scam(\\s*(likely|risk|call|alert))?" +
-            "|fraud(\\s*(risk|likely|alert|suspected))?" +
-            "|potential\\s+fraud" +
-            "|telemarketer" +
+            "|scam(\\s*(likely|risk|call|alert|suspected|warning))?" +
+            "|fraud(\\s*(risk|likely|alert|suspected|warning))?" +
+            "|telemarket(er|ing)" +
             "|robocall(er)?" +
             "|nuisance(\\s*(likely|call|risk))?" +
             "|political\\s+call" +
+            "|junk\\s*(call|spam)?" +
+            "|harassment(\\s*call)?" +
+            "|unwanted(\\s*call)?" +
+            "|promotional\\s*call" +
+            "|marketing\\s*call" +
             ")\\b",
         option = RegexOption.IGNORE_CASE
     )
@@ -98,7 +102,7 @@ object CarrierSpamDetector {
      * (e.g., `"Spam Likely"`, `"Fraud Risk"`).
      */
     private val CARRIER_STRING_EXTRA_KEY_REGEX = Regex(
-        pattern = "(spam|scam|fraud|nuisance|caller_id_category|cnap)",
+        pattern = "(spam|scam|fraud|nuisance|caller_id_category|call_category|cnap|risk|spam_reason)",
         option = RegexOption.IGNORE_CASE
     )
 
@@ -218,10 +222,14 @@ object CarrierSpamDetector {
         if (callDetails == null || isCallerInContacts) return CarrierSpamReport.NONE
 
         val cnapName = callDetails.callerDisplayName?.trim()
-        val extrasMap = extractExtrasToMap(callDetails.extras)
+        val combinedExtras = LinkedHashMap<String, Any?>()
+        combinedExtras.putAll(extractExtrasToMap(callDetails.extras))
+        extractExtrasToMap(callDetails.intentExtras).forEach { (key, value) ->
+            combinedExtras.putIfAbsent(key, value)
+        }
         val report = detectFromExtrasMap(
             callerDisplayName = cnapName,
-            extras = extrasMap,
+            extras = combinedExtras,
             isCallerInContacts = false
         )
         if (report.isCarrierSpam) {

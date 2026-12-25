@@ -35,7 +35,8 @@ data class DeviceCallLogEntry(
     val simSlot: Int? = null,
     val simCarrierName: String? = null,
     val cachedPhotoUri: String? = null,
-    val cachedNumberLabel: String? = null
+    val cachedNumberLabel: String? = null,
+    val isSystemBlocked: Boolean = false
 )
 
 /**
@@ -165,7 +166,8 @@ class DeviceCallLogRepository(
                 CallLog.Calls.PHONE_ACCOUNT_ID,
                 CallLog.Calls.CACHED_PHOTO_URI,
                 CallLog.Calls.CACHED_NUMBER_TYPE,
-                CallLog.Calls.CACHED_NUMBER_LABEL
+                CallLog.Calls.CACHED_NUMBER_LABEL,
+                CallLog.Calls.BLOCK_REASON
             )
 
             val simSnapshot = SimSlotResolver.loadSnapshot(context)
@@ -188,6 +190,7 @@ class DeviceCallLogRepository(
                     val photoUriIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_PHOTO_URI)
                     val numTypeIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NUMBER_TYPE)
                     val numLabelIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NUMBER_LABEL)
+                    val blockReasonIdx = cursor.getColumnIndex(CallLog.Calls.BLOCK_REASON)
 
                     while (cursor.moveToNext() && entries.size < limit) {
                         val rawType = cursor.getInt(typeIdx)
@@ -229,6 +232,12 @@ class DeviceCallLogRepository(
                             null
                         }
 
+                        val isSystemBlocked = if (blockReasonIdx >= 0) {
+                            cursor.getInt(blockReasonIdx) != CallLog.Calls.BLOCK_REASON_NOT_BLOCKED
+                        } else {
+                            rawType == CallLog.Calls.BLOCKED_TYPE
+                        }
+
                         entries.add(
                             DeviceCallLogEntry(
                                 id = cursor.getLong(idIdx),
@@ -240,7 +249,8 @@ class DeviceCallLogRepository(
                                 simSlot = simInfo?.slotNumber,
                                 simCarrierName = simInfo?.carrierName,
                                 cachedPhotoUri = photoUri,
-                                cachedNumberLabel = resolvedNumLabel
+                                cachedNumberLabel = resolvedNumLabel,
+                                isSystemBlocked = isSystemBlocked
                             )
                         )
                     }

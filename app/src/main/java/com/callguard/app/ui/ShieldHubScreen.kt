@@ -231,26 +231,36 @@ internal fun CompactShieldHubScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        val carrierSub = if (uiState.carrierSpamTotalCount > 0) {
-                            stringResource(
+                        val carrierDeviceLogCount = uiState.deviceCarrierSpamEntries.size
+                        val carrierCombinedCount = uiState.carrierSpamCombinedCount
+                        val carrierSub = when {
+                            carrierDeviceLogCount > 0 -> stringResource(
+                                R.string.shield_row_carrier_activity_sub_with_log,
+                                uiState.carrierSpamBlockedCount,
+                                uiState.carrierSpamSilencedCount,
+                                carrierDeviceLogCount
+                            )
+                            uiState.carrierSpamTotalCount > 0 -> stringResource(
                                 R.string.shield_row_carrier_activity_sub,
                                 uiState.carrierSpamBlockedCount,
                                 uiState.carrierSpamSilencedCount
                             )
-                        } else {
-                            stringResource(R.string.shield_row_carrier_activity_empty_sub)
+                            else -> stringResource(R.string.shield_row_carrier_activity_empty_sub)
                         }
                         CompactShieldMenuRow(
                             icon = Icons.Rounded.GppBad,
-                            iconTint = if (uiState.carrierSpamSilencedCount > 0 && uiState.carrierSpamBlockedCount == 0) {
+                            iconTint = if (
+                                (uiState.carrierSpamSilencedCount > 0 || carrierDeviceLogCount > 0) &&
+                                uiState.carrierSpamBlockedCount == 0
+                            ) {
                                 ShieldWarningAmber
                             } else {
                                 MaterialTheme.colorScheme.error
                             },
                             title = stringResource(R.string.shield_row_carrier_activity_title),
                             subtitle = carrierSub,
-                            trailingBadgeText = if (uiState.carrierSpamTotalCount > 0) {
-                                uiState.carrierSpamTotalCount.toString()
+                            trailingBadgeText = if (carrierCombinedCount > 0) {
+                                carrierCombinedCount.toString()
                             } else {
                                 null
                             },

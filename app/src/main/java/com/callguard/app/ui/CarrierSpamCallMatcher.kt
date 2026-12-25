@@ -3,6 +3,7 @@ package com.callguard.app.ui
 import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.data.repository.DeviceCallLogEntry
 import com.callguard.app.data.repository.DeviceCallType
+import com.callguard.app.telecom.CarrierSpamDetector
 import com.callguard.app.telecom.PhoneNumberMatcher
 import kotlin.math.abs
 
@@ -113,5 +114,28 @@ object CarrierSpamCallMatcher {
             }
         }
         return result
+    }
+
+    /**
+     * Finds incoming/missed/rejected entries in Android's system [deviceLogs] whose cached
+     * carrier display name matches an explicit spam warning (e.g., `"Spam Likely"`,
+     * `"Suspected Spam"`, `"Scam Likely"`) and that are not already logged in [screenedLogs].
+     */
+    fun findDeviceCarrierSpamEntries(
+        deviceLogs: List<DeviceCallLogEntry>,
+        screenedLogs: List<BlockedCallLogEntity>,
+        windowMillis: Long = DEFAULT_CORRELATION_WINDOW_MS
+    ): List<DeviceCallLogEntry> {
+        if (deviceLogs.isEmpty()) return emptyList()
+        val correlatedIds = correlateDeviceCallLogs(
+            deviceLogs = deviceLogs,
+            screenedLogs = screenedLogs,
+            windowMillis = windowMillis
+        ).keys
+        return deviceLogs.filter { entry ->
+            entry.type != DeviceCallType.OUTGOING &&
+                entry.id !in correlatedIds &&
+                CarrierSpamDetector.isExplicitSpamLabel(entry.cachedName)
+        }
     }
 }
