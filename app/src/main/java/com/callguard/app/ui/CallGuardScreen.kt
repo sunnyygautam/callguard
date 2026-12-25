@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.PhoneInTalk
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.rounded.Call
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -780,6 +782,30 @@ fun CallGuardScreen(
                             modifier = Modifier.testTag("nav_tab_home")
                         )
                         NavigationBarItem(
+                            selected = uiState.selectedTab == CallGuardTab.CONTACTS,
+                            onClick = {
+                                if (uiState.selectedTab == CallGuardTab.CONTACTS &&
+                                    uiState.selectedContactDetail != null
+                                ) {
+                                    viewModel.closeContactDetail()
+                                } else {
+                                    viewModel.selectTab(CallGuardTab.CONTACTS)
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = if (uiState.selectedTab == CallGuardTab.CONTACTS) {
+                                        Icons.Rounded.People
+                                    } else {
+                                        Icons.Outlined.PeopleOutline
+                                    },
+                                    contentDescription = stringResource(R.string.nav_contacts)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_contacts)) },
+                            modifier = Modifier.testTag("nav_tab_contacts")
+                        )
+                        NavigationBarItem(
                             selected = uiState.selectedTab == CallGuardTab.KEYPAD,
                             onClick = { viewModel.selectTab(CallGuardTab.KEYPAD) },
                             icon = {
@@ -848,6 +874,30 @@ fun CallGuardScreen(
                             },
                             label = { Text(stringResource(R.string.nav_home)) },
                             modifier = Modifier.testTag("nav_rail_home")
+                        )
+                        NavigationRailItem(
+                            selected = uiState.selectedTab == CallGuardTab.CONTACTS,
+                            onClick = {
+                                if (uiState.selectedTab == CallGuardTab.CONTACTS &&
+                                    uiState.selectedContactDetail != null
+                                ) {
+                                    viewModel.closeContactDetail()
+                                } else {
+                                    viewModel.selectTab(CallGuardTab.CONTACTS)
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = if (uiState.selectedTab == CallGuardTab.CONTACTS) {
+                                        Icons.Rounded.People
+                                    } else {
+                                        Icons.Outlined.PeopleOutline
+                                    },
+                                    contentDescription = stringResource(R.string.nav_contacts)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_contacts)) },
+                            modifier = Modifier.testTag("nav_rail_contacts")
                         )
                         NavigationRailItem(
                             selected = uiState.selectedTab == CallGuardTab.KEYPAD,
@@ -1391,6 +1441,25 @@ fun CallGuardScreen(
                             onOpenContactDetailFromNumber = viewModel::openContactDetailFromNumber,
                             onCloseContactDetail = viewModel::closeContactDetail,
                             onToggleFavourite = viewModel::togglePinnedFavourite,
+                            onShowMessage = { message ->
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(message)
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    CallGuardTab.CONTACTS -> {
+                        ContactsTabScreen(
+                            uiState = uiState,
+                            onRefreshContacts = { viewModel.refreshDeviceContacts(force = true) },
+                            onOpenContactDetail = viewModel::openContactDetailFromContact,
+                            onCloseContactDetail = viewModel::closeContactDetail,
+                            onToggleFavourite = viewModel::togglePinnedFavourite,
+                            onBlockNumber = viewModel::quickBlockNumberFromSwipe,
+                            onUnblockRule = viewModel::deletePrefix,
+                            onDeleteCallHistoryEntry = viewModel::deleteCallHistoryEntry,
                             onShowMessage = { message ->
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar(message)

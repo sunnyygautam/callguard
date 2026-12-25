@@ -61,6 +61,7 @@
 
     <!-- Navigation Tabs -->
     <string name="nav_home">Home</string>
+    <string name="nav_contacts">Contacts</string>
     <string name="nav_keypad">Keypad</string>
     <string name="nav_shield">Shield</string>
 
@@ -801,4 +802,24 @@
     <string name="health_action_fix">Fix</string>
     <string name="health_action_optional">Optional</string>
     <string name="snackbar_fsi_unavailable">Full-screen alert settings are unavailable on this device</string>
+
+    <!-- Contacts Tab (Phone by Google style) -->
+    <string name="contacts_tab_search_hint">Search contacts</string>
+    <string name="contacts_tab_create_new">Create new contact</string>
+    <string name="contacts_tab_create_new_cd">Create new contact</string>
+    <string name="contacts_tab_section_favourites">Favourites</string>
+    <string name="contacts_tab_section_all">All contacts (%1$d)</string>
+    <string name="contacts_tab_section_search_results">Matching contacts (%1$d)</string>
+    <string name="contacts_tab_filter_all">All</string>
+    <string name="contacts_tab_filter_favourites">Favourites</string>
+    <string name="contacts_tab_permission_title">Allow Contacts Access</string>
+    <string name="contacts_tab_permission_body">Grant Contacts permission to browse, search, favourite, and call your saved contacts in CallCalm.</string>
+    <string name="contacts_tab_grant_permission">Allow Contacts</string>
+    <string name="contacts_tab_empty_title">No Contacts Found</string>
+    <string name="contacts_tab_empty_body">Contacts saved on your phone will appear here automatically. Tap + to create a new contact.</string>
+    <string name="contacts_tab_empty_favourites_title">No Favourites Yet</string>
+    <string name="contacts_tab_empty_favourites_body">Tap the star icon next to any contact to keep them at the top of your Contacts list.</string>
+    <string name="contacts_tab_no_contacts_app">No contacts app available on this device.</string>
+    <string name="contacts_tab_refresh_cd">Refresh contacts</string>
+    <string name="contacts_tab_jump_to_letter_cd">Jump to letter %1$s</string>
 </resources>

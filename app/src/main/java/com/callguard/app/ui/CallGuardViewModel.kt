@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
  */
 enum class CallGuardTab {
     HOME,
+    CONTACTS,
     KEYPAD,
     SHIELD
 }
@@ -677,22 +678,25 @@ class CallGuardViewModel(
     }
 
     fun selectTab(tab: CallGuardTab) {
+        val keepsContactDetail = tab == CallGuardTab.HOME || tab == CallGuardTab.CONTACTS
         if (tab != CallGuardTab.SHIELD) {
             recordingPlayer.stop()
         }
-        if (tab != CallGuardTab.HOME) {
+        if (!keepsContactDetail) {
             contactDetailJob?.cancel()
         }
         phoneUiState.update {
             it.copy(
                 selectedTab = tab,
                 activeShieldDestination = if (tab != CallGuardTab.SHIELD) null else it.activeShieldDestination,
-                selectedContactDetail = if (tab != CallGuardTab.HOME) null else it.selectedContactDetail
+                selectedContactDetail = if (!keepsContactDetail) null else it.selectedContactDetail
             )
         }
-        if (tab == CallGuardTab.HOME || tab == CallGuardTab.KEYPAD) {
+        if (tab == CallGuardTab.HOME || tab == CallGuardTab.CONTACTS || tab == CallGuardTab.KEYPAD) {
             refreshDeviceContacts()
-            refreshDeviceCallHistory()
+            if (tab != CallGuardTab.CONTACTS) {
+                refreshDeviceCallHistory()
+            }
         }
     }
 
@@ -751,8 +755,13 @@ class CallGuardViewModel(
         )
 
         phoneUiState.update {
+            val targetTab = if (it.selectedTab == CallGuardTab.CONTACTS) {
+                CallGuardTab.CONTACTS
+            } else {
+                CallGuardTab.HOME
+            }
             it.copy(
-                selectedTab = CallGuardTab.HOME,
+                selectedTab = targetTab,
                 selectedContactDetail = SelectedContactDetailRaw(
                     profile = initialProfile,
                     fetchedCallHistory = emptyList(),

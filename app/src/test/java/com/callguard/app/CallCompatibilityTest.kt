@@ -5,6 +5,7 @@ import android.telecom.CallEndpoint
 import com.callguard.app.data.local.BlockedCallLogEntity
 import com.callguard.app.data.repository.DeviceCallLogEntry
 import com.callguard.app.data.repository.DeviceCallType
+import com.callguard.app.data.repository.DeviceContactEntry
 import com.callguard.app.telecom.BatteryOptimizationHelper
 import com.callguard.app.telecom.BatteryOptimizationStatus
 import com.callguard.app.telecom.CallAudioEndpointType
@@ -13,6 +14,8 @@ import com.callguard.app.telecom.CallSessionManager
 import com.callguard.app.telecom.CarrierSpamDetector
 import com.callguard.app.telecom.DeviceCompatibilityHelper
 import com.callguard.app.ui.CarrierSpamCallMatcher
+import com.callguard.app.ui.ContactsAlphabetGrouper
+import com.callguard.app.ui.ContactsTabFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -261,5 +264,34 @@ class CallCompatibilityTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun contactsAlphabetGrouper_groupsAlphabeticallyAndPlacesSymbolsLast() {
+        val contacts = listOf(
+            DeviceContactEntry(id = 1L, displayName = "Zoya", phoneNumber = "+91100", normalizedNumber = "+91100"),
+            DeviceContactEntry(id = 2L, displayName = "alice", phoneNumber = "+91101", normalizedNumber = "+91101"),
+            DeviceContactEntry(id = 3L, displayName = "123 Support", phoneNumber = "123", normalizedNumber = "123"),
+            DeviceContactEntry(id = 4L, displayName = "Arjun", phoneNumber = "+91102", normalizedNumber = "+91102", isStarred = true)
+        )
+        val sections = ContactsAlphabetGrouper.groupAlphabetically(contacts)
+        assertEquals(listOf("A", "Z", "#"), sections.map { it.letter })
+        assertEquals(listOf("alice", "Arjun"), sections.first().contacts.map { it.displayName })
+
+        val favOnly = ContactsAlphabetGrouper.filterContacts(
+            contacts = contacts,
+            filter = ContactsTabFilter.FAVOURITES,
+            query = "",
+            pinnedFavouriteNumbers = setOf("+91100")
+        )
+        assertEquals(listOf(1L, 4L), favOnly.map { it.id })
+
+        val searchResult = ContactsAlphabetGrouper.filterContacts(
+            contacts = contacts,
+            filter = ContactsTabFilter.ALL,
+            query = "rju",
+            pinnedFavouriteNumbers = emptySet()
+        )
+        assertEquals(listOf(4L), searchResult.map { it.id })
     }
 }
